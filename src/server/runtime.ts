@@ -3,6 +3,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { getDb } from "@/db";
 import { getViewer, type Viewer } from "./auth";
 import { AppError, type Ctx } from "./context";
+import { labelWithClaude } from "./labels";
 
 export const SESSION_COOKIE = "rb_session";
 
@@ -41,6 +42,7 @@ export function getCtx(): Ctx {
       .split(",")
       .map((e) => e.trim().toLowerCase())
       .filter(Boolean),
+    labelSquares: labelWithClaude,
   };
 }
 

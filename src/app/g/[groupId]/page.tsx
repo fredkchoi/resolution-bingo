@@ -1,0 +1,76 @@
+"use client";
+import Link from "next/link";
+import { use } from "react";
+import { Board } from "@/components/Board";
+import { Entry } from "@/components/Entry";
+import { Avatar } from "@/components/Icon";
+import { Shell } from "@/components/Shell";
+import { api, useApi, type GroupView, type Me, type MyBoard } from "@/lib/client";
+import { THEME_COLORS, themeColor } from "@/lib/themes";
+
+function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
+  const board = useApi<MyBoard>(`/api/groups/${groupId}/board`);
+  const group = useApi<GroupView>(`/api/groups/${groupId}`);
+  if (board.error) return <main className="page narrow"><p className="error">{board.error.message}</p></main>;
+  if (!board.data) return <main className="page" aria-busy="true" />;
+  if (board.data.board.status === "draft") {
+    return <Entry groupId={groupId} initial={board.data} onLocked={() => (board.setData(null), board.reload(), group.reload())} />;
+  }
+  const theme = board.data.board.theme;
+  const others = group.data?.members.filter((m) => m.membershipId !== group.data?.myMembershipId) ?? [];
+  return (
+    <main className="page" style={{ ["--accent" as string]: themeColor(theme) }}>
+      <span className="eyebrow">{group.data?.group.name ?? ""} · {board.data.season.year}</span>
+      <Board
+        key={board.data.board.id}
+        squares={board.data.resolutions}
+        ownerName={me.user.name}
+        canEdit
+        defaultList={me.user.largeText}
+        side={
+          <>
+            <div className="card stack">
+              <div className="row between">
+                <strong>Family</strong>
+                <Link href={`/g/${groupId}/family`}>See all boards</Link>
+              </div>
+              {others.length === 0 && <span className="muted">Nobody else has joined yet.</span>}
+              {others.map((m) => (
+                <Link key={m.membershipId} href={`/g/${groupId}/m/${m.membershipId}`} className="row" style={{ textDecoration: "none", color: "inherit" }}>
+                  <Avatar name={m.name} color={themeColor(m.board?.theme)} small />
+                  <span className="grow">
+                    <strong style={{ display: "block" }}>{m.name}</strong>
+                    <span className="muted">{m.board?.status === "locked" ? `${m.board.done} of 24` : "Still writing"}</span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+            <div className="card stack" style={{ gap: "0.5rem" }}>
+              <strong>Board color</strong>
+              <div className="swatches">
+                {Object.entries(THEME_COLORS).map(([key, t]) => (
+                  <button
+                    key={key}
+                    className="swatch"
+                    style={{ background: t.color }}
+                    aria-label={t.name}
+                    aria-pressed={theme === key}
+                    onClick={async () => {
+                      await api(`/api/groups/${groupId}/board`, { method: "PATCH", body: { theme: key } });
+                      board.setData({ ...board.data!, board: { ...board.data!.board, theme: key } });
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          </>
+        }
+      />
+    </main>
+  );
+}
+
+export default function Page({ params }: { params: Promise<{ groupId: string }> }) {
+  const { groupId } = use(params);
+  return <Shell groupId={groupId} active="board">{(me) => <MyBoardScreen groupId={groupId} me={me} />}</Shell>;
+}

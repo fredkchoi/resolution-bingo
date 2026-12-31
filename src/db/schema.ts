@@ -133,6 +133,8 @@ export const resolutions = pgTable(
     difficulty: difficulty("difficulty").notNull(),
     /** 0-24, row-major; 12 (the centre) is the free Birthday square. Null until locked. */
     position: integer("position"),
+    /** Two or three words for the small grid square, written at lock time. */
+    shortLabel: text("short_label"),
     iconKey: text("icon_key"), // library icon chosen by the icon agent
     iconSvg: text("icon_svg"), // sanitized custom icon when nothing in the library fits
     completedAt: timestamp("completed_at", { withTimezone: true }),

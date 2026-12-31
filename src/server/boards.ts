@@ -3,7 +3,9 @@ import { boards, events, memberships, resolutions } from "@/db/schema";
 import { assignPositions, completedLines, PER_DIFFICULTY, type Difficulty } from "@/lib/shuffle";
 import type { Viewer } from "./auth";
 import { AppError, type Ctx } from "./context";
+import { ICONS } from "@/lib/icons";
 import { currentSeason, getMembership } from "./groups";
+import { fallbackLabel } from "./labels";
 import { TICK_EMAIL_DELAY } from "./tokens";
 
 export const THEMES = ["periwinkle", "terracotta", "forest", "plum", "teal", "charcoal"] as const;
@@ -107,7 +109,31 @@ export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
     }
     await tx.insert(events).values({ boardId: board.id, type: "lock", actorUserId: viewer.actor.id });
   });
+  await labelBoard(ctx, mine.id);
   return getMyBoard(ctx, viewer, groupId);
+}
+
+/** Give every square a short label and an icon. Never blocks locking: failures fall back. */
+async function labelBoard(ctx: Ctx, boardId: string) {
+  const items = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, boardId));
+  let labels: { shortLabel: string; iconKey: string }[];
+  try {
+    labels = await ctx.labelSquares(items.map((i) => i.text));
+    if (labels.length !== items.length) throw new Error("label count mismatch");
+  } catch (err) {
+    console.error("labelSquares failed; using fallback", err);
+    labels = items.map((i) => fallbackLabel(i.text));
+  }
+  for (const [i, item] of items.entries()) {
+    const fb = fallbackLabel(item.text);
+    await ctx.db
+      .update(resolutions)
+      .set({
+        shortLabel: (labels[i].shortLabel || fb.shortLabel).slice(0, 24),
+        iconKey: labels[i].iconKey in ICONS ? labels[i].iconKey : fb.iconKey,
+      })
+      .where(eq(resolutions.id, item.id));
+  }
 }
 
 /** Load a resolution and check the viewer owns its board (site admin may act for anyone). */
@@ -193,13 +219,22 @@ export async function editText(ctx: Ctx, viewer: Viewer, resolutionId: string, t
   const { resolution, board } = await loadOwned(ctx, viewer, resolutionId);
   const clean = text.trim().slice(0, MAX_TEXT);
   if (!clean) throw new AppError(400, "empty", "A resolution can't be empty.");
-  await ctx.db.update(resolutions).set({ text: clean }).where(eq(resolutions.id, resolutionId));
-  await ctx.db.insert(events).values({
-    boardId: board.id,
-    resolutionId,
-    type: "edit_text",
-    actorUserId: viewer.actor.id,
-    detail: resolution.text,
+  const fb = fallbackLabel(clean);
+  await ctx.db.transaction(async (tx) => {
+    const updated = await tx
+      .update(resolutions)
+      .set({ text: clean, ...(board.status === "locked" ? { shortLabel: fb.shortLabel } : {}) })
+      .where(eq(resolutions.id, resolutionId))
+      .returning({ id: resolutions.id });
+    // The row can vanish if a draft autosave replaced it a moment ago.
+    if (!updated.length) throw new AppError(409, "changed", "That resolution just changed. Please try again.");
+    await tx.insert(events).values({
+      boardId: board.id,
+      resolutionId,
+      type: "edit_text",
+      actorUserId: viewer.actor.id,
+      detail: resolution.text,
+    });
   });
 }
 

@@ -75,6 +75,16 @@ describe("sign-in", () => {
   });
 });
 
+describe("sign-in limits", () => {
+  it("sends at most 5 link emails per person per hour", async () => {
+    for (let i = 0; i < 8; i++) await requestSignIn(t.ctx, "fred@example.com");
+    expect(t.outbox).toHaveLength(5);
+    t.setNow(new Date("2027-01-02T13:30:00Z"));
+    await requestSignIn(t.ctx, "fred@example.com");
+    expect(t.outbox).toHaveLength(6);
+  });
+});
+
 describe("groups", () => {
   it("only the site admin can make group links, and each works once", async () => {
     const { anthea, token } = await setup();
@@ -98,7 +108,7 @@ describe("groups", () => {
     const { resolutions } = await lockBoard(t.ctx, anthea, group.id);
     const view = await getGroupView(t.ctx, fred, group.id);
     const m = view.members.find((x) => x.name === "Anthea")!;
-    const me = view.members.find((x) => x.role === "admin")!;
+    const me = view.members.find((x) => x.name === "Fred")!;
     await expect(removeMember(t.ctx, fred, group.id, me.membershipId)).rejects.toThrow("can't be removed");
     await removeMember(t.ctx, fred, group.id, m.membershipId);
 
@@ -158,6 +168,7 @@ describe("boards", () => {
     const { board, resolutions } = await lockBoard(t.ctx, anthea, group.id);
     expect(board.status).toBe("locked");
     expect(board.theme).toBe("terracotta");
+    expect(resolutions.every((r) => r.shortLabel && r.iconKey)).toBe(true);
     const positions = resolutions.map((r) => r.position).sort((a, b) => a! - b!);
     expect(new Set(positions).size).toBe(24);
     expect(positions).not.toContain(12);

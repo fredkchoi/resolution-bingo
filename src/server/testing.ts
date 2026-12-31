@@ -4,6 +4,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@/db/schema";
 import type { DB } from "@/db";
 import type { Ctx, Mail } from "./context";
+import { fallbackLabel } from "./labels";
 
 /** In-memory Postgres with the real migrations applied, plus a captured outbox and a movable clock. */
 export async function testCtx() {
@@ -17,6 +18,7 @@ export async function testCtx() {
     now: () => now,
     appUrl: "https://bingo.test",
     siteAdminEmails: ["fred@example.com"],
+    labelSquares: async (texts) => texts.map(fallbackLabel),
   };
   return {
     ctx,

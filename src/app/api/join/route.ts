@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { joinGroup } from "@/server/groups";
+import { invitePreview, joinGroup } from "@/server/groups";
 import { api } from "@/server/runtime";
 
 const body = z.object({
@@ -10,6 +10,11 @@ const body = z.object({
 
 export const POST = api(async (ctx, req: Request) => {
   const b = body.parse(await req.json());
-  const { group } = await joinGroup(ctx, { inviteCode: b.inviteCode, person: { name: b.name, email: b.email } });
-  return { groupName: group.name };
+  const { group, emailSent } = await joinGroup(ctx, { inviteCode: b.inviteCode, person: { name: b.name, email: b.email } });
+  return { groupName: group.name, emailSent };
 });
+
+/** Group name for the join page. */
+export const GET = api(async (ctx, req: Request) =>
+  invitePreview(ctx, new URL(req.url).searchParams.get("code") ?? ""),
+);

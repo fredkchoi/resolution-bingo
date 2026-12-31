@@ -1,21 +1,10 @@
 import { randomInt } from "node:crypto";
 
-export type Difficulty = "easy" | "medium" | "hard";
-export type Item = { id: string; difficulty: Difficulty };
+import { CENTER, LINES, PER_DIFFICULTY, SIZE, type Difficulty, type Item } from "./lines";
 
-export const SIZE = 5;
-export const CENTER = 12; // free "Birthday" square
-export const PER_DIFFICULTY = 8;
+export * from "./lines";
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
-
-/** The 12 winning lines as arrays of positions (row-major, 0-24). */
-export const LINES: number[][] = [
-  ...range(SIZE).map((r) => range(SIZE).map((c) => r * SIZE + c)),
-  ...range(SIZE).map((c) => range(SIZE).map((r) => r * SIZE + c)),
-  range(SIZE).map((i) => i * SIZE + i),
-  range(SIZE).map((i) => i * SIZE + (SIZE - 1 - i)),
-];
 
 /** Fairness rule: every line has at least one easy and at most two hard squares. */
 export function isFair(layout: (Difficulty | null)[]): boolean {
@@ -63,9 +52,3 @@ export function assignPositions(
   throw new Error("Could not find a fair layout");
 }
 
-/** Lines that are fully complete, given the set of ticked positions. */
-export function completedLines(ticked: Set<number>): number[][] {
-  return LINES.filter((line) =>
-    line.every((p) => p === CENTER || ticked.has(p)),
-  );
-}

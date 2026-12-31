@@ -1,0 +1,48 @@
+"use client";
+import { useState } from "react";
+import { Shell } from "@/components/Shell";
+import { api, type Me } from "@/lib/client";
+
+function Settings({ me, reload }: { me: Me; reload: () => void }) {
+  const [name, setName] = useState(me.user.name);
+  const patch = async (body: Record<string, unknown>) => {
+    await api("/api/me", { method: "PATCH", body });
+    reload();
+  };
+  const signOut = async (everywhere: boolean) => {
+    await api("/api/auth/signout", { body: { everywhere } });
+    // Full reload on purpose, so every cached screen is dropped.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.href = "/";
+  };
+  const check = (k: "largeText" | "emailOnTicks" | "emailMonthly", label: string, hint: string) => (
+    <label className="card row" style={{ cursor: "pointer" }}>
+      <input type="checkbox" checked={me.user[k]} onChange={(e) => patch({ [k]: e.target.checked })} style={{ width: "1.5rem", height: "1.5rem" }} />
+      <span><strong style={{ display: "block" }}>{label}</strong><span className="muted">{hint}</span></span>
+    </label>
+  );
+  return (
+    <main className="page narrow">
+      <h1>Me</h1>
+      <span className="muted">{me.user.email}</span>
+      <label className="field">
+        Name
+        <span className="row">
+          <input className="grow" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+          <button className="btn" disabled={!name.trim() || name === me.user.name} onClick={() => patch({ name })}>Save</button>
+        </span>
+      </label>
+      {check("largeText", "Large text", "Bigger type and buttons, and boards open as a list.")}
+      {check("emailOnTicks", "Email me when someone ticks a square", "One email, ten minutes after the tick.")}
+      {check("emailMonthly", "Monthly progress email", "A nudge on the 1st with what's closest to a bingo.")}
+      <div className="row wrap">
+        <button className="btn" onClick={() => signOut(false)}>Sign out</button>
+        <button className="btn" onClick={() => confirm("Sign out on every device and cancel all your emailed sign-in links?") && signOut(true)}>Sign out everywhere</button>
+      </div>
+    </main>
+  );
+}
+
+export default function Page() {
+  return <Shell active="me">{(me, reload) => <Settings me={me} reload={reload} />}</Shell>;
+}
