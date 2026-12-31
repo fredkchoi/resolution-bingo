@@ -1,0 +1,184 @@
+import { and, eq } from "drizzle-orm";
+import { boards, events, memberships, resolutions } from "@/db/schema";
+import { assignPositions, completedLines, PER_DIFFICULTY, type Difficulty } from "@/lib/shuffle";
+import type { Viewer } from "./auth";
+import { AppError, type Ctx } from "./context";
+import { currentSeason, getMembership } from "./groups";
+import { TICK_EMAIL_DELAY } from "./tokens";
+
+export const THEMES = ["periwinkle", "terracotta", "forest", "plum", "teal", "charcoal"] as const;
+export type Theme = (typeof THEMES)[number];
+const MAX_TEXT = 140;
+
+export type DraftItem = { text: string; difficulty: Difficulty };
+
+async function requireMembership(ctx: Ctx, viewer: Viewer, groupId: string) {
+  const m = await getMembership(ctx, viewer.user.id, groupId);
+  if (!m) throw new AppError(403, "forbidden", "You are not in this group.");
+  return m;
+}
+
+/** The viewer's board for the group's current season, created as an empty draft on first visit. */
+export async function getMyBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
+  const m = await requireMembership(ctx, viewer, groupId);
+  const season = await currentSeason(ctx, groupId);
+  await ctx.db
+    .insert(boards)
+    .values({ seasonId: season.id, membershipId: m.id })
+    .onConflictDoNothing();
+  const [board] = await ctx.db
+    .select()
+    .from(boards)
+    .where(and(eq(boards.seasonId, season.id), eq(boards.membershipId, m.id)));
+  const items = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, board.id));
+  return { board, season, resolutions: items };
+}
+
+/** Replace the draft's resolutions and theme. Partial lists are fine; the draft autosaves. */
+export async function saveDraft(
+  ctx: Ctx,
+  viewer: Viewer,
+  groupId: string,
+  input: { items: DraftItem[]; theme?: string },
+) {
+  const { board } = await getMyBoard(ctx, viewer, groupId);
+  if (board.status !== "draft") {
+    throw new AppError(409, "locked", "This board is locked. Only wording can change now.");
+  }
+  if (input.theme && !THEMES.includes(input.theme as Theme)) {
+    throw new AppError(400, "bad_theme", "Unknown color theme.");
+  }
+  const items = input.items
+    .map((i) => ({ text: i.text.trim().slice(0, MAX_TEXT), difficulty: i.difficulty }))
+    .filter((i) => i.text);
+  for (const d of ["easy", "medium", "hard"] as const) {
+    if (items.filter((i) => i.difficulty === d).length > PER_DIFFICULTY) {
+      throw new AppError(400, "too_many", `At most ${PER_DIFFICULTY} ${d} resolutions.`);
+    }
+  }
+  await ctx.db.transaction(async (tx) => {
+    await tx.delete(resolutions).where(eq(resolutions.boardId, board.id));
+    if (items.length) {
+      await tx.insert(resolutions).values(items.map((i) => ({ ...i, boardId: board.id })));
+    }
+    if (input.theme) await tx.update(boards).set({ theme: input.theme }).where(eq(boards.id, board.id));
+  });
+  return getMyBoard(ctx, viewer, groupId);
+}
+
+/** Board color is cosmetic, so it can change at any time, locked or not. */
+export async function setTheme(ctx: Ctx, viewer: Viewer, groupId: string, theme: string) {
+  if (!THEMES.includes(theme as Theme)) throw new AppError(400, "bad_theme", "Unknown color theme.");
+  const { board } = await getMyBoard(ctx, viewer, groupId);
+  await ctx.db.update(boards).set({ theme }).where(eq(boards.id, board.id));
+}
+
+/** Shuffle and lock. Needs all 24 resolutions and must be before the deadline (or an extension). */
+export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
+  const { board, season, resolutions: items } = await getMyBoard(ctx, viewer, groupId);
+  if (board.status !== "draft") throw new AppError(409, "locked", "This board is already locked.");
+  const deadline = board.deadlineOverride ?? season.deadline;
+  if (ctx.now() > deadline && !viewer.actor.isSiteAdmin) {
+    throw new AppError(403, "past_deadline", "The deadline has passed. Ask your group admin for more time.");
+  }
+  for (const d of ["easy", "medium", "hard"] as const) {
+    const n = items.filter((i) => i.difficulty === d).length;
+    if (n !== PER_DIFFICULTY) {
+      throw new AppError(400, "incomplete", `You need ${PER_DIFFICULTY} ${d} resolutions; you have ${n}.`);
+    }
+  }
+  const positions = assignPositions(items.map((i) => ({ id: i.id, difficulty: i.difficulty })));
+  await ctx.db.transaction(async (tx) => {
+    const updated = await tx
+      .update(boards)
+      .set({ status: "locked", lockedAt: ctx.now() })
+      .where(and(eq(boards.id, board.id), eq(boards.status, "draft")))
+      .returning();
+    if (!updated.length) throw new AppError(409, "locked", "This board is already locked.");
+    for (const [id, position] of positions) {
+      await tx.update(resolutions).set({ position }).where(eq(resolutions.id, id));
+    }
+    await tx.insert(events).values({ boardId: board.id, type: "lock", actorUserId: viewer.actor.id });
+  });
+  return getMyBoard(ctx, viewer, groupId);
+}
+
+/** Load a resolution and check the viewer owns its board (site admin may act for anyone). */
+async function loadOwned(ctx: Ctx, viewer: Viewer, resolutionId: string) {
+  const [row] = await ctx.db
+    .select({ resolution: resolutions, board: boards, ownerId: memberships.userId })
+    .from(resolutions)
+    .innerJoin(boards, eq(boards.id, resolutions.boardId))
+    .innerJoin(memberships, eq(memberships.id, boards.membershipId))
+    .where(eq(resolutions.id, resolutionId));
+  if (!row) throw new AppError(404, "not_found", "Resolution not found.");
+  if (row.ownerId !== viewer.user.id && !viewer.actor.isSiteAdmin) {
+    throw new AppError(403, "forbidden", "This is not your board.");
+  }
+  return row;
+}
+
+/**
+ * Tick or untick a square. A tick queues a group email for 10 minutes later;
+ * unticking inside that window cancels it. Returns how many bingos the tick completed.
+ */
+export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, done: boolean) {
+  const { resolution, board } = await loadOwned(ctx, viewer, resolutionId);
+  if (board.status !== "locked") throw new AppError(409, "not_locked", "Lock the board before ticking squares.");
+  if (Boolean(resolution.completedAt) === done) return { done, newBingos: 0 };
+  const now = ctx.now();
+  const all = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, board.id));
+  const tickedBefore = new Set(
+    all.filter((r) => r.completedAt && r.position !== null).map((r) => r.position as number),
+  );
+  await ctx.db.transaction(async (tx) => {
+    await tx
+      .update(resolutions)
+      .set({ completedAt: done ? now : null })
+      .where(eq(resolutions.id, resolutionId));
+    if (done) {
+      await tx.insert(events).values({
+        boardId: board.id,
+        resolutionId,
+        type: "tick",
+        actorUserId: viewer.actor.id,
+        emailStatus: "pending",
+        emailDueAt: new Date(now.getTime() + TICK_EMAIL_DELAY),
+      });
+    } else {
+      await tx
+        .update(events)
+        .set({ emailStatus: "cancelled" })
+        .where(and(eq(events.resolutionId, resolutionId), eq(events.emailStatus, "pending")));
+      await tx.insert(events).values({
+        boardId: board.id,
+        resolutionId,
+        type: "untick",
+        actorUserId: viewer.actor.id,
+      });
+    }
+  });
+  let newBingos = 0;
+  if (done && resolution.position !== null) {
+    const after = new Set(tickedBefore).add(resolution.position);
+    newBingos = completedLines(after).length - completedLines(tickedBefore).length;
+  }
+  return { done, newBingos };
+}
+
+/** Fix wording. Allowed after lock; position and difficulty never change here. */
+export async function editText(ctx: Ctx, viewer: Viewer, resolutionId: string, text: string) {
+  const { resolution, board } = await loadOwned(ctx, viewer, resolutionId);
+  const clean = text.trim().slice(0, MAX_TEXT);
+  if (!clean) throw new AppError(400, "empty", "A resolution can't be empty.");
+  await ctx.db.update(resolutions).set({ text: clean }).where(eq(resolutions.id, resolutionId));
+  await ctx.db.insert(events).values({
+    boardId: board.id,
+    resolutionId,
+    type: "edit_text",
+    actorUserId: viewer.actor.id,
+    detail: resolution.text,
+  });
+}
+
+

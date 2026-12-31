@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   integer,
   pgEnum,
   pgTable,
@@ -60,7 +62,7 @@ export const groupCreateLinks = pgTable("group_create_links", {
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),
-  usedByGroupId: uuid("used_by_group_id").references(() => groups.id),
+  usedByGroupId: uuid("used_by_group_id").references(() => groups.id, { onDelete: "set null" }),
   usedAt: timestamp("used_at", { withTimezone: true }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: createdAt(),
@@ -77,6 +79,8 @@ export const memberships = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     role: groupRole("role").notNull().default("member"),
+    /** Set when a group admin removes someone. The row stays so past boards survive. */
+    removedAt: timestamp("removed_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [unique("one_membership_per_group").on(t.groupId, t.userId)],
@@ -134,7 +138,10 @@ export const resolutions = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [unique("one_resolution_per_square").on(t.boardId, t.position)],
+  (t) => [
+    unique("one_resolution_per_square").on(t.boardId, t.position),
+    check("position_on_board", sql`${t.position} between 0 and 24 and ${t.position} <> 12`),
+  ],
 );
 
 /** Emailed sign-in links. Long-lived and reusable; revocable ("sign out everywhere"). */
@@ -156,7 +163,7 @@ export const sessions = pgTable("sessions", {
     .references(() => users.id, { onDelete: "cascade" }),
   tokenHash: text("token_hash").notNull().unique(),
   /** Site admin "view as": whose account this session is currently acting in. */
-  actingAsUserId: uuid("acting_as_user_id").references(() => users.id),
+  actingAsUserId: uuid("acting_as_user_id").references(() => users.id, { onDelete: "set null" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: createdAt(),
 });

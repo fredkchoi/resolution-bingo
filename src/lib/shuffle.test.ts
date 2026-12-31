@@ -51,3 +51,35 @@ describe("completedLines", () => {
     expect(completedLines(new Set([10, 11, 13]))).toHaveLength(0);
   });
 });
+
+describe("isFair", () => {
+  const E = "easy", M = "medium", H = "hard";
+  // A known-fair layout to break in specific ways (null is the centre).
+  const fair: (Difficulty | null)[] = [
+    E, M, H, M, E,
+    M, E, H, E, M,
+    H, E, null, E, H,
+    M, E, E, E, H,
+    E, H, M, M, E,
+  ];
+  it("accepts a fair layout", () => expect(isFair(fair)).toBe(true));
+  it("rejects a row with no easy square", () => {
+    const l = [...fair];
+    [l[0], l[4]] = [M, M]; // row 1: M M H M M
+    expect(isFair(l)).toBe(false);
+  });
+  it("rejects a line with three hard squares", () => {
+    const l = [...fair];
+    [l[1], l[3]] = [H, H]; // row 1: E H H H E
+    expect(isFair(l)).toBe(false);
+  });
+  it("checks lines through the centre on their four real squares", () => {
+    const l = [...fair];
+    [l[11], l[13]] = [M, M]; // row 3: H M _ M M has no easy
+    expect(isFair(l)).toBe(false);
+  });
+  it("covers both diagonals", () => {
+    expect(LINES).toContainEqual([0, 6, 12, 18, 24]);
+    expect(LINES).toContainEqual([4, 8, 12, 16, 20]);
+  });
+});
