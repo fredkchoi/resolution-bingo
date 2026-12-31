@@ -1,7 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { CENTER, completedLines } from "@/lib/lines";
+import { Confetti } from "./Confetti";
 import { Icon } from "./Icon";
 
 const SAMPLE: [string, string][] = [
@@ -48,6 +49,19 @@ export function Landing() {
   const [done, setDone] = useState([0, 6, 7, 16, 18, 21]);
   const ticked = new Set(done);
   const bingos = completedLines(ticked).length;
+  const [party, setParty] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // Tapping a square that completes a new line gets the same celebration as the real board.
+  const toggle = (i: number) => {
+    const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i];
+    setDone(next);
+    if (completedLines(new Set(next)).length > bingos) {
+      setParty(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setParty(false), 2600);
+    }
+  };
   return (
     <>
       <header className="topbar">
@@ -62,13 +76,10 @@ export function Landing() {
             <p style={{ fontSize: "1.125rem", lineHeight: 1.45, color: "var(--soft)" }}>
               Everyone writes their goals for the year, the app shuffles them onto a card, and you tick them off as you go. Five in a row is a bingo, and the whole family sees it happen.
             </p>
-            <p className="muted" style={{ fontWeight: 600 }}>Try the sample card: tap a few squares.</p>
+            <p className="muted" style={{ fontWeight: 600 }}>Try it: tap squares on the sample card and go for five in a row.</p>
           </div>
           <div className="stack grow" style={{ flexBasis: "20rem", maxWidth: "30rem" }}>
-            <div className="row between">
-              <h2 style={{ fontSize: "1.5rem" }}>Sample card</h2>
-              <strong aria-live="polite">{done.length} of 24 · {bingos} {bingos === 1 ? "bingo" : "bingos"}</strong>
-            </div>
+            <strong aria-live="polite" style={{ textAlign: "right" }}>{done.length} of 24 · {bingos} {bingos === 1 ? "bingo" : "bingos"}</strong>
             <div className="grid">
               {SAMPLE.map(([label, icon], i) =>
                 i === CENTER ? (
@@ -78,7 +89,7 @@ export function Landing() {
                     key={i}
                     className={`tile${ticked.has(i) ? " done" : ""}`}
                     aria-pressed={ticked.has(i)}
-                    onClick={() => setDone((d) => (d.includes(i) ? d.filter((x) => x !== i) : [...d, i]))}
+                    onClick={() => toggle(i)}
                   >
                     <Icon name={icon} />
                     <span className="label" style={{ display: "block" }}>{label}</span>
@@ -102,6 +113,12 @@ export function Landing() {
           <div className="grow" style={{ flexBasis: "18rem" }}><SignInBox /></div>
         </section>
       </main>
+      {party && (
+        <>
+          <div className="toast" role="status">Bingo! Five in a row.</div>
+          <Confetti burst={2} />
+        </>
+      )}
     </>
   );
 }

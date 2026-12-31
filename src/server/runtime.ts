@@ -29,6 +29,24 @@ async function sendMail(mail: { to: string; subject: string; text: string; html?
   await transport.sendMail({ from: `Resolution Bingo <${user}>`, ...mail });
 }
 
+/**
+ * The site's public address, used to build links in emails. APP_URL wins when set;
+ * otherwise Vercel's own record of the production domain, so it can't be mistyped.
+ */
+function appUrl(): string {
+  const explicit = process.env.APP_URL?.trim();
+  if (explicit) {
+    try {
+      // Keep only scheme and host, so a pasted path, "#signin" or trailing slash does no harm.
+      return new URL(explicit).origin;
+    } catch {
+      console.error("APP_URL is not a valid URL; ignoring it");
+    }
+  }
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return vercel ? `https://${vercel}` : "http://localhost:3000";
+}
+
 export function getCtx(): Ctx {
   return {
     // Lazy, so building the app does not need a database.
@@ -37,7 +55,7 @@ export function getCtx(): Ctx {
     },
     sendMail,
     now: () => new Date(),
-    appUrl: (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, ""),
+    appUrl: appUrl(),
     siteAdminEmails: (process.env.SITE_ADMIN_EMAILS ?? "")
       .split(",")
       .map((e) => e.trim().toLowerCase())

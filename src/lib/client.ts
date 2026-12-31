@@ -47,7 +47,7 @@ export type Square = {
   completedAt: string | null;
 };
 export type Me = {
-  user: { id: string; name: string; email: string; avatarColor: string; largeText: boolean; emailOnTicks: boolean; emailMonthly: boolean };
+  user: { id: string; name: string; nameIsPlaceholder: boolean; email: string; avatarColor: string; largeText: boolean; emailOnTicks: boolean; emailMonthly: boolean };
   isSiteAdmin: boolean;
   viewingAs: boolean;
   groups: { id: string; name: string; role: "admin" | "member" }[];
