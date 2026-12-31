@@ -214,6 +214,16 @@ html[data-large="true"] .toggle button[aria-pressed="true"] { background: var(--
 @keyframes scribble { from { stroke-dashoffset: 40; } 70%, 100% { stroke-dashoffset: 0; } }
 @keyframes pencil { 0% { transform: translate(-9px, 1px); } 17% { transform: translate(-5px, -2px); } 35% { transform: translate(-1px, 1px); } 52% { transform: translate(3px, -2px); } 70%, 90% { transform: translate(7px, 0); } 100% { transform: translate(-9px, 1px); } }
 
+/* the whole card done */
+.finale { align-items: center; text-align: center; padding-top: 2rem; }
+.finale h2 { font-size: 2.5rem; }
+.finale p { text-wrap: balance; font-size: 1.0625rem; line-height: 1.45; color: var(--soft); max-width: 24rem; }
+.finale .btn { width: 100%; }
+.finale-grid { display: grid; grid-template-columns: repeat(5, 2.75rem); gap: 5px; }
+.finale-grid i { aspect-ratio: 1; border-radius: 7px; background: var(--accent); display: flex; align-items: center; justify-content: center; animation: finale 0.55s cubic-bezier(0.3, 1.5, 0.6, 1) backwards; }
+.finale-grid i.center { background: var(--gold); }
+@keyframes finale { from { transform: scale(0.4); background: var(--tile); opacity: 0.4; } }
+
 /* loading */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skeleton { animation: fade-in 0.2s 0.12s both; }
@@ -226,7 +236,7 @@ html[data-large="true"] .toggle button[aria-pressed="true"] { background: var(--
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 30; overflow: hidden; }
 .confetti i { position: absolute; top: -1rem; width: 0.625rem; height: 1rem; border-radius: 2px; animation: fall linear forwards; }
 @keyframes fall { to { transform: translateY(105vh) rotate(720deg); } }
-@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .progress > div { transition: none; } .spinner { animation-duration: 2.4s; } .skeleton, .skeleton i, .writing .tile.written, .scribble, .pencil { animation: none; } .back:hover svg { transform: none; } .scribble { stroke-dashoffset: 0; } .signin > .pane { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .progress > div { transition: none; } .spinner { animation-duration: 2.4s; } .skeleton, .skeleton i, .writing .tile.written, .scribble, .pencil, .finale-grid i { animation: none; } .back:hover svg { transform: none; } .scribble { stroke-dashoffset: 0; } .signin > .pane { transition: none; } }
 
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 0.625rem 0.75rem; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }

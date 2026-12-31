@@ -106,7 +106,7 @@ function Group({ groupId }: { groupId: string }) {
                 <strong style={{ fontSize: "1.125rem" }}>{m.name}</strong>
               </span>
               {m.board?.status === "locked" ? (
-                <strong>{m.board.done} of 24 · {bingos} {bingos === 1 ? "bingo" : "bingos"}</strong>
+                <strong>{m.board.done === 24 ? "Full card! All 24 done" : `${m.board.done} of 24 · ${bingos} ${bingos === 1 ? "bingo" : "bingos"}`}</strong>
               ) : (
                 <>
                   <strong>Still writing · {m.board?.entered ?? 0} of 24 entered</strong>

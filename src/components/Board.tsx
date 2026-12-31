@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Square } from "@/lib/client";
+import { api, fmtDate, type Square } from "@/lib/client";
 import { CENTER, closestLines, completedLines } from "@/lib/lines";
 import { bingoMessage, Confetti } from "./Confetti";
+import { FullCard } from "./FullCard";
 import { Icon } from "./Icon";
 
 const DIFF = { easy: 1, medium: 2, hard: 3 } as const;
@@ -35,6 +36,7 @@ export function Board({
   const [open, setOpen] = useState<Square | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [party, setParty] = useState<{ n: number; text: string } | null>(null);
+  const [finale, setFinale] = useState(false);
   const [partyId, setPartyId] = useState(0); // new key per celebration, so the animation restarts
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -81,7 +83,10 @@ export function Board({
       const r = await api<{ newBingos: number }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
       setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, completedAt: value ? new Date().toISOString() : null } : s)));
       setOpen(null);
-      if (value) {
+      if (value && squares.length === 24 && squares.every((s) => s.id === sq.id || s.completedAt)) {
+        setParty(null);
+        setFinale(true);
+      } else if (value) {
         setParty({ n: r.newBingos > 0 ? 2 : 1, text: r.newBingos > 0 ? bingoMessage(r.newBingos) : "Ticked off. Nice work." });
         setPartyId((n) => n + 1);
         clearTimeout(timer.current);
@@ -192,6 +197,14 @@ export function Board({
         )}
       </div>
       <div className="board-side">
+        {done === 24 && (
+          <div className="card stack" style={{ gap: "0.375rem", background: "var(--gold)", borderColor: "var(--gold)" }}>
+            <span className="eyebrow" style={{ color: "var(--ink)" }}>Full card</span>
+            <strong style={{ fontSize: "1.0625rem", lineHeight: 1.3, textWrap: "balance" }}>
+              {canEdit ? "You finished all 24 resolutions" : `${ownerName} finished all 24 resolutions`} on {fmtDate(squares.reduce((last, s) => (s.completedAt! > last ? s.completedAt! : last), ""))}.
+            </strong>
+          </div>
+        )}
         {next && done < 24 && (
           <div className="card stack" style={{ gap: "0.375rem" }}>
             <span className="eyebrow" style={{ color: "var(--link)" }}>Closest to bingo</span>
@@ -251,6 +264,7 @@ export function Board({
           </div>
         </div>
       )}
+      {finale && <FullCard onClose={() => (setFinale(false), openerRef.current?.focus())} />}
       {party && (
         <>
           <div className="toast" role="status">{party.text}</div>

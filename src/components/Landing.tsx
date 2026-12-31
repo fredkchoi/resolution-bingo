@@ -219,8 +219,8 @@ export function Landing() {
       </main>
       {party > 0 && (
         <>
-          <div className="toast" role="status">{bingoMessage(party)}</div>
-          <Confetti key={partyId} burst={2} />
+          <div className="toast" role="status">{done.length === 24 ? "Full card! Every square done." : bingoMessage(party)}</div>
+          <Confetti key={partyId} burst={done.length === 24 ? 3 : 2} />
         </>
       )}
     </>
