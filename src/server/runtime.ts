@@ -29,14 +29,16 @@ async function sendMail(mail: { to: string; subject: string; text: string; html?
   await transport.sendMail({ from: `Resolution Bingo <${user}>`, ...mail });
 }
 
+/** The live site. Change this line if the address ever changes. */
+const PRODUCTION_URL = "https://resolutionbingo.vercel.app";
+
 /**
- * The site's public address, used to build links in emails. On Vercel production this is
- * Vercel's own record of the domain, so a mistyped APP_URL can't send sign-in links (which
- * carry a secret) to somebody else's site. APP_URL is for everywhere else.
+ * The site's public address, used to build links in emails. The live site uses the address
+ * above, not a setting, because a mistyped one would send sign-in links (which carry a
+ * secret) to somebody else's site. APP_URL is for everywhere else.
  */
 function appUrl(): string {
-  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  if (process.env.VERCEL_ENV === "production" && vercel) return `https://${vercel}`;
+  if (process.env.VERCEL_ENV === "production") return PRODUCTION_URL;
   const explicit = process.env.APP_URL?.trim();
   if (explicit) {
     try {
