@@ -10,6 +10,6 @@ export const GET = api(async (ctx, _req: Request, { params }: P) =>
 
 /** Site admin only. The body repeats the group's name, so a stray request can't delete the wrong one. */
 export const DELETE = api(async (ctx, req: Request, { params }: P) => {
-  const { name } = z.object({ name: z.string() }).parse(await req.json());
-  await deleteGroup(ctx, await requireViewer(ctx), (await params).groupId, name);
+  const input = z.object({ name: z.string(), boards: z.number().int().min(0) }).parse(await req.json());
+  await deleteGroup(ctx, await requireViewer(ctx), (await params).groupId, input);
 });

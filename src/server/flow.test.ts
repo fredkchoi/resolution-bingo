@@ -11,6 +11,7 @@ import {
   deleteGroup,
   extendDeadlineFor,
   getGroupView,
+  groupStake,
   joinGroup,
   listMyGroups,
   openSeason,
@@ -249,6 +250,9 @@ describe("boards", () => {
     await expect(
       extendDeadlineFor(t.ctx, anthea, group.id, m.membershipId, new Date("2027-01-15T00:00:00Z")),
     ).rejects.toThrow("Group admin only");
+    await extendDeadlineFor(t.ctx, fred, group.id, m.membershipId, new Date("2027-01-15T00:00:00Z"));
+    expect((await getGroupView(t.ctx, anthea, group.id)).myDeadline).toEqual(new Date("2027-01-15T00:00:00Z"));
+    expect((await getGroupView(t.ctx, fred, group.id)).myDeadline).toEqual(deadline);
     // An earlier personal date never shortens a later group deadline.
     await extendDeadlineFor(t.ctx, fred, group.id, m.membershipId, new Date("2027-01-05T00:00:00Z"));
     await setDeadline(t.ctx, fred, group.id, new Date("2027-01-20T00:00:00Z"));
@@ -322,14 +326,31 @@ describe("deleting a group", () => {
     await saveDraft(t.ctx, anthea, group.id, { items: full });
     const { resolutions } = await lockBoard(t.ctx, anthea, group.id);
     await setDone(t.ctx, anthea, resolutions[0].id, true);
-    await expect(deleteGroup(t.ctx, anthea, group.id, "Choi family")).rejects.toThrow("Site admin only");
-    await expect(deleteGroup(t.ctx, fred, group.id, "Runners")).rejects.toThrow("nothing was deleted");
-    await deleteGroup(t.ctx, fred, group.id, "Choi family");
-    await expect(deleteGroup(t.ctx, fred, group.id, "Choi family")).rejects.toThrow("already be deleted");
+    await expect(groupStake(t.ctx, anthea, group.id)).rejects.toThrow("Site admin only");
+    await expect(deleteGroup(t.ctx, anthea, group.id, { name: "Choi family", boards: 9 })).rejects.toThrow("Site admin only");
+    await expect(deleteGroup(t.ctx, fred, group.id, { name: "Runners", boards: 9 })).rejects.toThrow("nothing was deleted");
+    await deleteGroup(t.ctx, fred, group.id, { name: "Choi family", boards: 1 });
+    await expect(deleteGroup(t.ctx, fred, group.id, { name: "Choi family", boards: 1 })).rejects.toThrow("already be deleted");
     expect((await adminOverview(t.ctx, fred)).groups.map((g) => g.group.id)).toEqual([other]);
     expect(await t.ctx.db.select().from(events)).toEqual([]);
     expect(await listMyGroups(t.ctx, anthea)).toEqual([]);
     expect(await signIn("anthea@example.com")).toBeTruthy(); // the account is still there
+  });
+
+  it("counts other years and people who left, and stops if there's more than was shown", async () => {
+    const { fred, anthea, group } = await setup();
+    expect(await groupStake(t.ctx, fred, group.id)).toEqual({ boards: 0, people: 0 });
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    // Written after the dialog said "nothing here".
+    await expect(deleteGroup(t.ctx, fred, group.id, { name: "Choi family", boards: 0 })).rejects.toThrow("written more");
+    const m = (await getGroupView(t.ctx, fred, group.id)).members.find((x) => x.name === "Anthea")!;
+    await removeMember(t.ctx, fred, group.id, m.membershipId);
+    expect(await groupStake(t.ctx, fred, group.id)).toEqual({ boards: 1, people: 1 });
+    await saveDraft(t.ctx, fred, group.id, { items: full });
+    await openSeason(t.ctx, fred, group.id, 2028, null);
+    await saveDraft(t.ctx, fred, group.id, { items: full.slice(0, 3) });
+    expect(await groupStake(t.ctx, fred, group.id)).toEqual({ boards: 3, people: 2 });
+    expect((await getGroupView(t.ctx, fred, group.id)).season.year).toBe(2028);
   });
 });
 
@@ -388,6 +409,12 @@ describe("one person in two groups", () => {
     // Undo from the other side.
     expect((await setDone(t.ctx, anthea, (await find(runners, full[0].text)).id, false)).also).toEqual(["Choi family"]);
     expect((await find(group.id, full[0].text)).completedAt).toBeNull();
+    // Ticked at different times: undoing the new one leaves the old one and its date alone.
+    const early = (await find(group.id, full[2].text)).completedAt;
+    t.setNow(new Date("2027-01-03T12:00:00Z"));
+    expect((await setDone(t.ctx, anthea, (await find(runners, full[2].text)).id, true)).also).toEqual([]);
+    expect((await setDone(t.ctx, anthea, (await find(runners, full[2].text)).id, false)).also).toEqual([]);
+    expect((await find(group.id, full[2].text)).completedAt).toEqual(early);
     // Both groups would hear about a tick, once each.
     await setDone(t.ctx, anthea, (await find(group.id, full[5].text)).id, true);
     await setDone(t.ctx, anthea, (await find(runners, full[5].text)).id, true);

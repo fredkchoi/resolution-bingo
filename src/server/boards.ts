@@ -217,7 +217,10 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
   const flipped = await ctx.db.transaction(async (tx) => {
     // Always locked in the same order, so ticks on two boards at once can't block each other.
     const ids = [resolutionId, ...twins.map((t) => t.id)].sort();
-    await tx.select({ id: resolutions.id }).from(resolutions).where(inArray(resolutions.id, ids)).orderBy(resolutions.id).for("update");
+    const before = await tx.select({ id: resolutions.id, completedAt: resolutions.completedAt }).from(resolutions).where(inArray(resolutions.id, ids)).orderBy(resolutions.id).for("update");
+    const when = (id: string) => before.find((r) => r.id === id)?.completedAt?.getTime();
+    // Undo takes back what was ticked together. A tick made earlier on another board stands, with its date.
+    const along = twins.map((t) => t.id).filter((id) => done || when(id) === when(resolutionId));
     // Conditional update: two taps at once count once, and queue one email.
     const flip = (which: string[]) =>
       tx
@@ -227,7 +230,7 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
         .returning({ id: resolutions.id, boardId: resolutions.boardId });
     const rows = await flip([resolutionId]);
     if (!rows.length) return [];
-    if (twins.length) rows.push(...(await flip(twins.map((t) => t.id))));
+    if (along.length) rows.push(...(await flip(along)));
     if (!done) {
       await tx
         .update(events)

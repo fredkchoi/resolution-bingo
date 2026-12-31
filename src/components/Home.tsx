@@ -33,16 +33,19 @@ function GroupCard({ view }: { view: GroupView }) {
   const ticked = new Set(squares.filter((s) => s.completedAt && s.position !== null).map((s) => s.position as number));
   const bingos = completedLines(ticked).length;
   const next = locked && ticked.size < 24 ? closestLines(ticked)[0] : undefined;
-  const { deadline } = view.season;
+  const deadline = view.myDeadline;
+  const late = Boolean(!locked && deadline && new Date(deadline) <= new Date());
   const status = !locked ? (entered ? `${entered} of 24 written` : "Your card is empty") : ticked.size === 24 ? "Full card! All 24 done" : `${ticked.size} of 24 · ${plural(bingos, "bingo")}`;
   const hint = locked
     ? next && (next.missing.length === 1 ? `${next.name} needs one more: ${squares.find((s) => s.position === next.missing[0])?.text ?? ""}` : `${next.name} is closest, with ${next.missing.length} to go.`)
-    : entered === 24
+    : late
+      ? "The due date has passed. Ask for more time to lock it."
+      : entered === 24
       ? "All written. Lock it to start your game."
-      : deadline && new Date(deadline) > new Date()
+      : deadline
         ? `Due ${fmtDue(deadline)}.`
         : "Lock it when it\u2019s ready to start your game.";
-  const go = !locked ? (entered === 24 ? "Lock my card" : entered ? "Keep writing" : "Start writing") : ticked.size === 24 ? "See my finished board" : "Open my board";
+  const go = !locked ? (late ? "Open my card" : entered === 24 ? "Lock my card" : entered ? "Keep writing" : "Start writing") : ticked.size === 24 ? "See my finished board" : "Open my board";
   return (
     <Link href={`/g/${view.group.id}`} className="card home-card">
       <span className="top">

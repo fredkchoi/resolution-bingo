@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { OtherBoards } from "@/lib/client";
+import { useDialog } from "@/lib/useDialog";
 import { sameKey } from "@/lib/words";
 
 type Diff = "easy" | "medium" | "hard";
-type Item = { key: string; text: string; difficulty: Diff; done: boolean; alsoIn: string[] };
+type Item = { key: string; text: string; difficulty: Diff; done: boolean; from: string; alsoIn: string[] };
 const PER = 8;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -29,11 +30,11 @@ export function AddFromOthers({
       const key = sameKey(i.text);
       const known = seen.get(key);
       if (known) {
-        if (!known.alsoIn.includes(b.name)) known.alsoIn.push(b.name);
+        if (known.from !== b.groupId && !known.alsoIn.includes(b.name)) known.alsoIn.push(b.name);
         known.done ||= i.done;
         return [];
       }
-      const item: Item = { key, ...i, alsoIn: [] };
+      const item: Item = { key, ...i, from: b.groupId, alsoIn: [] };
       seen.set(key, item);
       return [item];
     }),
@@ -52,16 +53,7 @@ export function AddFromOthers({
   const left = (d: Diff) => room(d) - [...picked].filter((k) => seen.get(k)?.difficulty === d).length;
 
   const sheet = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  useEffect(() => {
-    close.current = onClose;
-  });
-  useEffect(() => {
-    sheet.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close.current();
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  useDialog(sheet, onClose);
 
   return (
     <div className="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -70,7 +62,7 @@ export function AddFromOthers({
           <h2 id="picker-title">Add from my other {boards.length === 1 ? "board" : "boards"}</h2>
           <button className="close" aria-label="Close" onClick={onClose}>✕</button>
         </div>
-        <p className="muted">These fill your empty lines. If the words stay the same, ticking one off counts in both groups.</p>
+        <p className="muted">These fill your empty lines. If the words stay the same, ticking one off here ticks it off there too.</p>
         {sections.map((s) => {
           const more = fit(picked, s.items).size > picked.size;
           return (

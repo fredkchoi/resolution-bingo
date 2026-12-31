@@ -7,11 +7,13 @@ const STORE = "rb-boards";
 const noop = () => () => {};
 function remembered(): Record<string, BoardStatus> {
   try {
-    return JSON.parse(localStorage.getItem(STORE) ?? "{}") ?? {};
+    const all = JSON.parse(localStorage.getItem(STORE) ?? "{}");
+    return all && typeof all === "object" && !Array.isArray(all) ? all : {};
   } catch {
     return {};
   }
 }
+const asStatus = (v: unknown): BoardStatus | null => (v === "locked" || v === "draft" ? v : null);
 /** Note whether your board in a group is still being written, so its loading screen has the right shape next time. */
 export function rememberBoard(groupId: string, status: BoardStatus) {
   try {
@@ -88,7 +90,7 @@ export function Skeleton({ groupId }: { groupId?: string }) {
   const path = usePathname();
   const mine = groupId ?? path.match(/^\/g\/([^/]+)$/)?.[1];
   // The server can't know, so the first paint of a fresh load is the plain one.
-  const status = useSyncExternalStore(noop, () => (mine ? (remembered()[mine] ?? null) : null), () => null);
+  const status = useSyncExternalStore(noop, () => (mine ? asStatus(remembered()[mine]) : null), () => null);
   const kind = mine ? (status === "locked" ? "grid" : status === "draft" ? "lines" : "blocks") : /^\/g\/[^/]+\/m\//.test(path) ? "grid" : /^\/g\//.test(path) ? "group" : path === "/" ? "home" : "blocks";
   return (
     <main className={`page skeleton${kind === "lines" ? " narrow" : ""}`} aria-busy="true">

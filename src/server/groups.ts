@@ -9,7 +9,7 @@ import {
   users,
 } from "@/db/schema";
 import { sendRunGroupEmail, sendSignInEmail, type User, type Viewer } from "./auth";
-import { AppError, normalizeEmail, type Ctx } from "./context";
+import { AppError, hasPgCode, normalizeEmail, type Ctx } from "./context";
 import { GROUP_LINK_TTL, hashToken, newToken } from "./tokens";
 
 type Person = { name: string; email: string };
@@ -308,20 +308,45 @@ export async function openSeason(
   return season;
 }
 
+/** What deleting a group would take with it: boards with anything written, for every year, including people who left. */
+export async function groupStake(ctx: Ctx, viewer: Viewer, groupId: string) {
+  if (!viewer.actor.isSiteAdmin) throw new AppError(403, "forbidden", "Site admin only.");
+  const rows = await ctx.db
+    .selectDistinct({ boardId: boards.id, membershipId: boards.membershipId })
+    .from(boards)
+    .innerJoin(seasons, eq(seasons.id, boards.seasonId))
+    .innerJoin(resolutions, eq(resolutions.boardId, boards.id))
+    .where(eq(seasons.groupId, groupId));
+  return { boards: rows.length, people: new Set(rows.map((r) => r.membershipId)).size };
+}
+
 /**
  * Site admin: delete a group with its boards, for every year. There's no undo, so the group's name has
- * to come along. People keep their accounts and their other groups.
+ * to come along, and so does the number of boards the person was told about: if there are more by now,
+ * nothing is deleted. People keep their accounts and their other groups.
  */
-export async function deleteGroup(ctx: Ctx, viewer: Viewer, groupId: string, name: string) {
+export async function deleteGroup(ctx: Ctx, viewer: Viewer, groupId: string, input: { name: string; boards: number }) {
   if (!viewer.actor.isSiteAdmin) throw new AppError(403, "forbidden", "Site admin only.");
-  const [gone] = await ctx.db
-    .delete(groups)
-    .where(and(eq(groups.id, groupId), eq(groups.name, name.trim())))
-    .returning({ id: groups.id });
-  if (gone) return;
-  const [group] = await ctx.db.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId));
-  if (!group) throw new AppError(404, "not_found", "Group not found. It may already be deleted.");
-  throw new AppError(400, "name_mismatch", "That's not the group's name, so nothing was deleted.");
+  const attempt = () =>
+    ctx.db.transaction(async (tx) => {
+      const [group] = await tx.select({ name: groups.name }).from(groups).where(eq(groups.id, groupId)).for("update");
+      if (!group) throw new AppError(404, "not_found", "Group not found. It may already be deleted.");
+      if (group.name !== input.name) throw new AppError(400, "name_mismatch", "That's not the group's name, so nothing was deleted.");
+      const now = await groupStake({ ...ctx, db: tx as unknown as Ctx["db"] }, viewer, groupId);
+      if (now.boards > input.boards) {
+        throw new AppError(409, "more_boards", "Someone has written more since you opened this, so nothing was deleted. Check again first.");
+      }
+      await tx.delete(groups).where(eq(groups.id, groupId));
+    });
+  for (let tries = 1; ; tries++) {
+    try {
+      return await attempt();
+    } catch (err) {
+      // Someone was ticking a square at that very moment and the database picked us to step back. Go again.
+      if (tries < 4 && hasPgCode(err, "40P01")) continue;
+      throw err;
+    }
+  }
 }
 
 async function loadMember(ctx: Ctx, groupId: string, membershipId: string) {
@@ -432,12 +457,16 @@ export async function getGroupView(ctx: Ctx, viewer: Viewer, groupId: string) {
         : null,
     });
   }
+  // Someone given extra time has until the later of the two dates.
+  const extra = seasonBoards.find((b) => b.membershipId === mine?.id)?.deadlineOverride;
+  const myDeadline = season.deadline && extra && extra > season.deadline ? extra : season.deadline;
   const isAdmin = mine?.role === "admin" || viewer.actor.isSiteAdmin;
   return {
     group: { id: group.id, name: group.name, inviteCode: isAdmin ? group.inviteCode : undefined },
     season: { id: season.id, year: season.year, deadline: season.deadline },
     myRole: mine?.role ?? null,
     myMembershipId: mine?.id ?? null,
+    myDeadline,
     members: out,
     /** Only admins see who was removed, so they can add them back. */
     removedMembers: isAdmin ? removed : undefined,

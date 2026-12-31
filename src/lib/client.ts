@@ -120,6 +120,8 @@ export type GroupView = {
   season: { id: string; year: number; deadline: string | null };
   myRole: "admin" | "member" | null;
   myMembershipId: string | null;
+  /** The group's due date, or yours if you were given longer. */
+  myDeadline: string | null;
   members: {
     membershipId: string;
     role: "admin" | "member";

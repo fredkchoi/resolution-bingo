@@ -64,5 +64,5 @@ boards, resolutions, login_tokens, sessions, events.
 
 - The home page shows every card at a glance and the latest ticks across all your groups. With one group, you go straight to that board.
 - "Add from my other boards" copies resolutions into the empty lines of a board you're still writing. It never replaces anything.
-- The same words are the same resolution: ticking or unticking one does it on your other locked boards for that year too. Reword one and they part ways. Something already done elsewhere starts unticked when it's added to a new board.
-- Only the site admin can delete a group. It takes every board in it, for every year; people keep their accounts.
+- The same words are the same resolution: ticking one ticks it on your other locked boards for that year too, and undoing takes back what was ticked together. Reword one and they part ways. Something already done elsewhere starts unticked when it's added to a new board.
+- Only the site admin can delete a group. It takes every board in it, for every year, including those of people who left; people keep their accounts.

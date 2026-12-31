@@ -72,7 +72,7 @@ function GroupLinks({ links, reload }: { links: GroupLink[]; reload: () => void 
         <label className="field">Who is it for?<input required value={who} maxLength={80} onChange={(e) => setWho(e.target.value)} autoComplete="off" /></label>
         <button className="btn primary" disabled={busy || !who.trim()}>Make a link</button>
       </form>
-      {msg && <p className="note" role="status">{msg}</p>}
+      {msg && <p className="note" role="status" style={{ overflowWrap: "anywhere" }}>{msg}</p>}
       {waiting.length > 0 && <ul className="links">{shown.map(row)}</ul>}
       {waiting.length > shown.length && <button className="btn text" style={{ alignSelf: "flex-start" }} onClick={() => setAll(true)}>Show all {waiting.length} waiting</button>}
       {old.length > 0 && (
@@ -106,8 +106,8 @@ function Dashboard({ reloadMe }: { reloadMe: () => void }) {
       {data.groups.map((g) => (
         <section key={g.group.id} className="stack">
           <div className="row between wrap">
-            <h2 style={{ fontSize: "1.5rem" }}>{g.group.name} · {g.season.year}</h2>
-            <DeleteGroup view={g} onDeleted={(name) => (setDeleted(name), reload(), reloadMe())} />
+            <h2 style={{ fontSize: "1.5rem", minWidth: 0, overflowWrap: "anywhere" }}>{g.group.name} · {g.season.year}</h2>
+            <DeleteGroup group={g.group} onDeleted={(name) => (setDeleted(name), reload(), reloadMe())} />
           </div>
           <span className="muted">{g.season.deadline ? `Due ${fmtDue(g.season.deadline)}` : "No due date"}</span>
           <div className="scroll-x">

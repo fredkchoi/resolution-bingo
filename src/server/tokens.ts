@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
-/** Random URL-safe secret. Only its hash is stored. */
+/** Random URL-safe secret. Only its hash is stored, except for unused create-a-group links, which the site admin can copy again. */
 export const newToken = (bytes = 32) => randomBytes(bytes).toString("base64url");
 export const hashToken = (token: string) =>
   createHash("sha256").update(token).digest("hex");
