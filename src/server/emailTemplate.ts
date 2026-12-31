@@ -8,7 +8,11 @@ const esc = (s: string) =>
 export function nameForEmail(name: string): string | null {
   const clean = name.replace(/[\p{C}\s]+/gu, " ").trim();
   if (!clean || clean.length > 40) return null;
-  if (/[/:@]|www\.|[\p{L}\p{N}]\.[\p{L}]{2,}/iu.test(clean)) return null;
+  // Check a flattened copy: look-alike dots become ".", accents and invisible marks are dropped.
+  const flat = clean.normalize("NFKC").replace(/\p{M}/gu, "").replace(/[\u3002\uFF61]/g, ".");
+  const linkLike = /[/:@\\]|www\.|\.(?:\p{L}{2,}|\p{N})/iu.test(flat);
+  const phoneLike = (flat.match(/\p{N}/gu) ?? []).length >= 5;
+  if (linkLike || phoneLike) return null;
   return clean;
 }
 
