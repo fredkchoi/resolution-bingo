@@ -2,16 +2,93 @@
 import Link from "next/link";
 import { useState } from "react";
 import { CreateGroup } from "@/components/CreateGroup";
+import { DeleteGroup } from "@/components/DeleteGroup";
 import { Shell } from "@/components/Shell";
 import { Skeleton } from "@/components/Skeleton";
 import { api, fmtDate, fmtDue, useApi, type GroupView } from "@/lib/client";
 
-type Overview = { groups: GroupView[]; groupLinks: { id: string; note: string | null; usedAt: string | null; expiresAt: string }[] };
+type GroupLink = { id: string; note: string | null; state: "waiting" | "used" | "expired"; url: string | null; usedAt: string | null; expiresAt: string; groupName: string | null };
+type Overview = { groups: GroupView[]; groupLinks: GroupLink[] };
+
+/** One-time links that let someone else name and run a group. They stay listed, so nothing gets lost. */
+function GroupLinks({ links, reload }: { links: GroupLink[]; reload: () => void }) {
+  const [who, setWho] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      setMsg(ok);
+      reload();
+      return true;
+    } catch (e) {
+      setMsg((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const detail = (l: GroupLink) =>
+    l.state === "used"
+      ? `Used ${fmtDate(l.usedAt!)}${l.groupName ? ` to create ${l.groupName}` : ""}`
+      : l.state === "expired"
+        ? `Expired ${fmtDate(l.expiresAt)} without being used`
+        : `Not used yet. Works until ${fmtDate(l.expiresAt)}.${l.url ? "" : " Made before links were saved, so it can't be copied again."}`;
+  const waiting = links.filter((l) => l.state === "waiting");
+  const old = links.filter((l) => l.state !== "waiting");
+  const [all, setAll] = useState(false);
+  const shown = all ? waiting : waiting.slice(0, 5);
+  const row = (l: GroupLink) => (
+    <li key={l.id}>
+      <span>
+        <strong>{l.note ?? "No name"}</strong>
+        <small>{detail(l)}</small>
+      </span>
+      {l.state === "waiting" && (
+        <span className="row" style={{ gap: "0.25rem" }}>
+          {l.url && (
+            <button className="btn text" onClick={() => navigator.clipboard.writeText(l.url!).then(() => setCopied(l.id), () => setMsg(l.url))}>
+              {copied === l.id ? "Copied" : "Copy link"}
+            </button>
+          )}
+          <button className="btn text" disabled={busy} onClick={() => confirm(`Cancel the link for ${l.note ?? "this person"}? It will stop working.`) && run(() => api(`/api/admin/group-links/${l.id}`, { method: "DELETE" }), "Link cancelled.")}>Cancel</button>
+        </span>
+      )}
+    </li>
+  );
+  return (
+    <div className="card dashed stack" style={{ maxWidth: "36rem" }}>
+      <h2 style={{ fontSize: "1.375rem" }}>Let someone else set one up</h2>
+      <span className="muted">Send them a link and they name the group, run it and invite people. Each link works once, for 30 days.</span>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(() => api("/api/admin/group-links", { body: { note: who } }), `The link for ${who.trim()} is ready. Copy it below.`).then((done) => done && setWho(""));
+        }}
+      >
+        <label className="field">Who is it for?<input required value={who} maxLength={80} onChange={(e) => setWho(e.target.value)} autoComplete="off" /></label>
+        <button className="btn primary" disabled={busy || !who.trim()}>Make a link</button>
+      </form>
+      {msg && <p className="note" role="status">{msg}</p>}
+      {waiting.length > 0 && <ul className="links">{shown.map(row)}</ul>}
+      {waiting.length > shown.length && <button className="btn text" style={{ alignSelf: "flex-start" }} onClick={() => setAll(true)}>Show all {waiting.length} waiting</button>}
+      {old.length > 0 && (
+        <details className="old-links">
+          <summary>{old.length} used or expired</summary>
+          <ul className="links">{old.map(row)}</ul>
+          <button className="btn text" disabled={busy} onClick={() => run(() => api("/api/admin/group-links", { method: "DELETE" }), "Cleared. The groups themselves are untouched.")}>Clear these</button>
+        </details>
+      )}
+    </div>
+  );
+}
 
 function Dashboard({ reloadMe }: { reloadMe: () => void }) {
   const { data, error, reload } = useApi<Overview>("/api/admin/overview");
-  const [note, setNote] = useState("");
-  const [link, setLink] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState<string | null>(null);
   if (error) return <main className="page narrow"><p className="error">{error.message}</p></main>;
   if (!data) return <Skeleton />;
   const people = data.groups.reduce((n, g) => n + g.members.length, 0);
@@ -23,25 +100,15 @@ function Dashboard({ reloadMe }: { reloadMe: () => void }) {
       <div className="admin-forms">
       {/* The menu needs to hear about a new group too, for the group switcher. */}
       <CreateGroup onCreated={() => (reload(), reloadMe())} />
-      <div className="card dashed stack" style={{ maxWidth: "36rem" }}>
-        <strong>Or let someone else set one up</strong>
-        <span className="muted">Makes a one-time link, valid for 30 days. Whoever uses it becomes that group&rsquo;s admin.</span>
-        <label className="field">Who is it for? (optional)<input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} /></label>
-        <button className="btn primary" onClick={async () => { const r = await api<{ url: string }>("/api/admin/group-links", { body: { note: note || undefined } }); setLink(r.url); reload(); }}>Make a create-a-group link</button>
-        {link && (
-          <p className="note" role="status" style={{ overflowWrap: "anywhere" }}>
-            {link}{" "}
-            <button className="btn text" onClick={() => navigator.clipboard.writeText(link)}>Copy</button>
-          </p>
-        )}
-        {data.groupLinks.length > 0 && (
-          <span className="muted">Links so far: {data.groupLinks.map((l) => `${l.note ?? "no note"} (${l.usedAt ? "used" : `unused, expires ${fmtDate(l.expiresAt)}`})`).join("; ")}</span>
-        )}
+      <GroupLinks links={data.groupLinks} reload={reload} />
       </div>
-      </div>
+      {deleted && <p className="note" role="status">{deleted} is deleted.</p>}
       {data.groups.map((g) => (
         <section key={g.group.id} className="stack">
-          <h2 style={{ fontSize: "1.5rem" }}>{g.group.name} · {g.season.year}</h2>
+          <div className="row between wrap">
+            <h2 style={{ fontSize: "1.5rem" }}>{g.group.name} · {g.season.year}</h2>
+            <DeleteGroup view={g} onDeleted={(name) => (setDeleted(name), reload(), reloadMe())} />
+          </div>
           <span className="muted">{g.season.deadline ? `Due ${fmtDue(g.season.deadline)}` : "No due date"}</span>
           <div className="scroll-x">
             <table>

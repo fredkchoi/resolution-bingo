@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, lte, or } from "drizzle-orm";
 import {
   boards,
   groupCreateLinks,
@@ -52,16 +52,32 @@ export async function invitePreview(ctx: Ctx, inviteCode: string) {
 }
 
 /** Site admin: make a one-time link that lets someone create a group. */
-export async function createGroupLink(ctx: Ctx, viewer: Viewer, note?: string): Promise<string> {
+export async function createGroupLink(ctx: Ctx, viewer: Viewer, note: string): Promise<string> {
   if (!viewer.actor.isSiteAdmin) throw new AppError(403, "forbidden", "Site admin only.");
+  if (!note.trim()) throw new AppError(400, "note_required", "Say who the link is for.");
   const token = newToken();
   await ctx.db.insert(groupCreateLinks).values({
     tokenHash: hashToken(token),
-    note,
+    token,
+    note: note.trim(),
     createdBy: viewer.actor.id,
     expiresAt: new Date(ctx.now().getTime() + GROUP_LINK_TTL),
   });
-  return `${ctx.appUrl}/new-group?token=${token}`;
+  return groupLinkUrl(ctx, token);
+}
+
+const groupLinkUrl = (ctx: Ctx, token: string) => `${ctx.appUrl}/new-group?token=${token}`;
+
+/** Site admin: take every used or expired link off the list. Groups made with them stay. */
+export async function clearOldGroupLinks(ctx: Ctx, viewer: Viewer) {
+  if (!viewer.actor.isSiteAdmin) throw new AppError(403, "forbidden", "Site admin only.");
+  await ctx.db.delete(groupCreateLinks).where(or(isNotNull(groupCreateLinks.usedAt), lte(groupCreateLinks.expiresAt, ctx.now())));
+}
+
+/** Site admin: cancel a link. Any group already made with it stays. */
+export async function removeGroupLink(ctx: Ctx, viewer: Viewer, id: string) {
+  if (!viewer.actor.isSiteAdmin) throw new AppError(403, "forbidden", "Site admin only.");
+  await ctx.db.delete(groupCreateLinks).where(eq(groupCreateLinks.id, id));
 }
 
 type GroupInput = { groupName: string; year: number; deadline: Date | null };
@@ -179,7 +195,7 @@ export async function createGroup(
     const { group, season } = await insertGroup(t, { ...input, groupName }, user.id);
     await tx
       .update(groupCreateLinks)
-      .set({ usedByGroupId: group.id })
+      .set({ usedByGroupId: group.id, token: null })
       .where(eq(groupCreateLinks.id, link.id));
     return { group, season, user };
   });
@@ -290,6 +306,22 @@ export async function openSeason(
     .returning();
   if (!season) throw new AppError(409, "season_exists", `${year} is already open for this group.`);
   return season;
+}
+
+/**
+ * Site admin: delete a group with its boards, for every year. There's no undo, so the group's name has
+ * to come along. People keep their accounts and their other groups.
+ */
+export async function deleteGroup(ctx: Ctx, viewer: Viewer, groupId: string, name: string) {
+  if (!viewer.actor.isSiteAdmin) throw new AppError(403, "forbidden", "Site admin only.");
+  const [gone] = await ctx.db
+    .delete(groups)
+    .where(and(eq(groups.id, groupId), eq(groups.name, name.trim())))
+    .returning({ id: groups.id });
+  if (gone) return;
+  const [group] = await ctx.db.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId));
+  if (!group) throw new AppError(404, "not_found", "Group not found. It may already be deleted.");
+  throw new AppError(400, "name_mismatch", "That's not the group's name, so nothing was deleted.");
 }
 
 async function loadMember(ctx: Ctx, groupId: string, membershipId: string) {
@@ -422,9 +454,20 @@ export async function adminOverview(ctx: Ctx, viewer: Viewer) {
     .select({
       id: groupCreateLinks.id,
       note: groupCreateLinks.note,
+      token: groupCreateLinks.token,
       usedAt: groupCreateLinks.usedAt,
       expiresAt: groupCreateLinks.expiresAt,
+      groupName: groups.name,
     })
-    .from(groupCreateLinks);
-  return { groups: views, groupLinks: links };
+    .from(groupCreateLinks)
+    .leftJoin(groups, eq(groups.id, groupCreateLinks.usedByGroupId))
+    .orderBy(desc(groupCreateLinks.createdAt));
+  return {
+    groups: views,
+    groupLinks: links.map(({ token, ...l }) => ({
+      ...l,
+      state: l.usedAt ? ("used" as const) : l.expiresAt <= ctx.now() ? ("expired" as const) : ("waiting" as const),
+      url: token && !l.usedAt && l.expiresAt > ctx.now() ? groupLinkUrl(ctx, token) : null,
+    })),
+  };
 }

@@ -35,7 +35,7 @@ export default function Page({ params }: { params: Promise<{ code: string }> }) 
             <p className="note" role="status">
               {result.emailSent
                 ? `We've emailed a sign-in link to ${email}. Open it on this device to start writing your resolutions.`
-                : "You've joined, but the sign-in email didn't send. Go to the home page and ask for a sign-in link."}
+                : "You've joined, but the sign-in email didn't send. Ask for a new one on the sign-in page."}
             </p>
             <Link className="btn" href="/">Home</Link>
           </>

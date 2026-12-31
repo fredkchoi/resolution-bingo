@@ -4,14 +4,17 @@ import { getViewer, requestSignIn, signInWithToken, signOutEverywhere, type View
 import { editText, getMyBoard, lockBoard, myOtherBoards, saveDraft, setDone, setTheme, type DraftItem } from "./boards";
 import {
   adminOverview,
+  clearOldGroupLinks,
   createGroup,
   createGroupDirectly,
   createGroupLink,
+  deleteGroup,
   extendDeadlineFor,
   getGroupView,
   joinGroup,
   listMyGroups,
   openSeason,
+  removeGroupLink,
   removeMember,
   restoreMember,
   rotateInviteCode,
@@ -139,7 +142,7 @@ describe("sign-in limits", () => {
 describe("groups", () => {
   it("only the site admin can make group links, and each works once", async () => {
     const { anthea, token } = await setup();
-    await expect(createGroupLink(t.ctx, anthea)).rejects.toThrow("Site admin only");
+    await expect(createGroupLink(t.ctx, anthea, "someone")).rejects.toThrow("Site admin only");
     await expect(
       createGroup(t.ctx, { token, groupName: "Again", admin: { name: "X", email: "x@example.com" }, year: 2027, deadline }),
     ).rejects.toThrow();
@@ -196,7 +199,7 @@ describe("groups", () => {
     t.ctx.siteAdminEmails = [];
     const now = (await getViewer(t.ctx, session))!;
     expect(now.actor.isSiteAdmin).toBe(false);
-    await expect(createGroupLink(t.ctx, now)).rejects.toThrow("Site admin only");
+    await expect(createGroupLink(t.ctx, now, "someone")).rejects.toThrow("Site admin only");
     expect(fred.actor.isSiteAdmin).toBe(true);
   });
 
@@ -309,6 +312,47 @@ describe("boards", () => {
     const mom = await signIn("mom@example.com");
     await expect(setDone(t.ctx, mom, at(0).id, true)).rejects.toThrow("not your board");
     await expect(editText(t.ctx, mom, at(0).id, "hacked")).rejects.toThrow("not your board");
+  });
+});
+
+describe("deleting a group", () => {
+  it("is for the site admin, needs the name, and leaves people and other groups alone", async () => {
+    const { fred, anthea, group } = await setup();
+    const other = (await createGroupDirectly(t.ctx, fred, { groupName: "Runners", year: 2027, deadline: null, join: true })).group.id;
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    const { resolutions } = await lockBoard(t.ctx, anthea, group.id);
+    await setDone(t.ctx, anthea, resolutions[0].id, true);
+    await expect(deleteGroup(t.ctx, anthea, group.id, "Choi family")).rejects.toThrow("Site admin only");
+    await expect(deleteGroup(t.ctx, fred, group.id, "Runners")).rejects.toThrow("nothing was deleted");
+    await deleteGroup(t.ctx, fred, group.id, "Choi family");
+    await expect(deleteGroup(t.ctx, fred, group.id, "Choi family")).rejects.toThrow("already be deleted");
+    expect((await adminOverview(t.ctx, fred)).groups.map((g) => g.group.id)).toEqual([other]);
+    expect(await t.ctx.db.select().from(events)).toEqual([]);
+    expect(await listMyGroups(t.ctx, anthea)).toEqual([]);
+    expect(await signIn("anthea@example.com")).toBeTruthy(); // the account is still there
+  });
+});
+
+describe("create-a-group links", () => {
+  it("stay copyable until used, then say what they made", async () => {
+    const { fred, anthea } = await setup(); // makes and uses one, called "family"
+    await expect(createGroupLink(t.ctx, fred, "  ")).rejects.toThrow("who the link is for");
+    const url = await createGroupLink(t.ctx, fred, " Mike ");
+    let links = (await adminOverview(t.ctx, fred)).groupLinks;
+    expect(links.find((l) => l.note === "family")).toMatchObject({ state: "used", url: null, groupName: "Choi family" });
+    expect(links.find((l) => l.note === "Mike")).toMatchObject({ state: "waiting", url });
+    const mike = links.find((l) => l.note === "Mike")!;
+    await expect(removeGroupLink(t.ctx, anthea, mike.id)).rejects.toThrow("Site admin only");
+    t.setNow(new Date("2027-03-01T12:00:00Z"));
+    links = (await adminOverview(t.ctx, fred)).groupLinks;
+    expect(links.find((l) => l.note === "Mike")).toMatchObject({ state: "expired", url: null });
+    // Cancelled links stop working; groups made with a used one stay.
+    t.setNow(new Date("2027-01-02T12:05:00Z"));
+    await removeGroupLink(t.ctx, fred, mike.id);
+    await expect(createGroup(t.ctx, { token: new URL(url).searchParams.get("token")!, groupName: "X", admin: { name: "M", email: "m@example.com" }, year: 2027, deadline: null })).rejects.toThrow("used or has expired");
+    await createGroupLink(t.ctx, fred, "Still waiting");
+    await clearOldGroupLinks(t.ctx, fred);
+    expect((await adminOverview(t.ctx, fred))).toMatchObject({ groupLinks: [{ note: "Still waiting", state: "waiting" }], groups: [{ group: { name: "Choi family" } }] });
   });
 });
 

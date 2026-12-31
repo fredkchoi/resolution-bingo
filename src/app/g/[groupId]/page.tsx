@@ -1,21 +1,25 @@
 "use client";
 import Link from "next/link";
-import { use } from "react";
+import { use, useEffect } from "react";
 import { Board } from "@/components/Board";
 import { Entry } from "@/components/Entry";
 import { Avatar } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
-import { Skeleton } from "@/components/Skeleton";
+import { rememberBoard, Skeleton } from "@/components/Skeleton";
 import { api, useApi, type GroupView, type Me, type MyBoard } from "@/lib/client";
 import { THEME_COLORS, themeColor } from "@/lib/themes";
 
 function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
   const board = useApi<MyBoard>(`/api/groups/${groupId}/board`, (d) => d.board.status === "locked");
   const group = useApi<GroupView>(`/api/groups/${groupId}`);
+  const status = board.data?.board.status;
+  useEffect(() => {
+    if (status) rememberBoard(groupId, status);
+  }, [groupId, status]);
   if (board.error) return <main className="page narrow"><p className="error">{board.error.message}</p></main>;
   if (!board.data) return <Skeleton />;
   if (board.data.board.status === "draft") {
-    return <Entry groupId={groupId} initial={board.data} onLocked={() => (board.setData(null), board.reload(), group.reload())} />;
+    return <Entry groupId={groupId} initial={board.data} onLocked={() => (rememberBoard(groupId, "locked"), board.setData(null), board.reload(), group.reload())} />;
   }
   const theme = board.data.board.theme;
   const others = group.data?.members.filter((m) => m.membershipId !== group.data?.myMembershipId) ?? [];

@@ -34,7 +34,7 @@ export default function Page() {
             <p className="note" role="status">
               {result.emailSent
                 ? `We've emailed a sign-in link to ${f.email}. Once you're in, the Group page has the invite link to share.`
-                : "The group exists, but the sign-in email didn't send. Go to the home page and ask for a sign-in link."}
+                : "The group exists, but the sign-in email didn't send. Ask for a new one on the sign-in page."}
             </p>
             <Link className="btn" href="/">Home</Link>
           </>

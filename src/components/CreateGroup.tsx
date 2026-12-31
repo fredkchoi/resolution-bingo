@@ -74,7 +74,7 @@ export function CreateGroup({ onCreated }: { onCreated: () => void }) {
         <p className="note" role="status">
           {done.groupName} is ready.{" "}
           {done.emailSent === true && `We've emailed ${done.admin} a sign-in link. `}
-          {done.emailSent === false && `The email to ${done.admin} didn't send, so ask them to request a sign-in link on the home page. `}
+          {done.emailSent === false && `The email to ${done.admin} didn't send, so ask them to ask for one on the sign-in page. `}
           <Link href={`/g/${done.groupId}/group`}>Open it to get the invite link</Link>
         </p>
       )}

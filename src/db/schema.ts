@@ -61,6 +61,8 @@ export const groupCreateLinks = pgTable("group_create_links", {
   id: id(),
   tokenHash: text("token_hash").notNull().unique(),
   note: text("note"), // who it was made for
+  /** Kept while the link is unused, so the site admin can copy it again. Cleared once it's used. */
+  token: text("token"),
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),

@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cached, useApi, type Me } from "@/lib/client";
 import { Landing } from "./Landing";
-import { Skeleton } from "./Skeleton";
+import { forgetBoards, Skeleton, useKnownGroups } from "./Skeleton";
 
 const LAST = "rb-group";
 /** The group last looked at, so Me and Admin lead back to it. */
@@ -122,10 +122,13 @@ function TopBar({ me }: { me: Me | null }) {
 export function PageLoading() {
   const me = cached<Me>("/api/me");
   const path = usePathname();
+  const known = useKnownGroups();
+  // The front page is also the landing page, so a first-time visitor isn't shown a loading screen there.
+  const only = path === "/" && known.length === 1 ? known[0] : undefined;
   return (
     <>
       <TopBar me={me} />
-      {me || path !== "/" ? <Skeleton /> : null}
+      {me || path !== "/" || known.length ? <Skeleton groupId={only} /> : null}
     </>
   );
 }
@@ -136,7 +139,11 @@ export function Shell({ children }: { children: (me: Me, reloadMe: () => void) =
   useEffect(() => {
     if (me) document.documentElement.dataset.large = String(me.user.largeText);
   }, [me]);
-  if (error?.status === 401) return <Landing />;
+  const signedOut = error?.status === 401;
+  useEffect(() => {
+    if (signedOut) forgetBoards();
+  }, [signedOut]);
+  if (signedOut) return <Landing />;
   if (error && !me) return <><TopBar me={null} /><main className="page narrow"><p className="error">{error.message}</p></main></>;
   if (!me) return <PageLoading />;
   return (
