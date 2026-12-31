@@ -8,7 +8,7 @@ import { api, fmtDate, fmtDue, useApi, type GroupView } from "@/lib/client";
 
 type Overview = { groups: GroupView[]; groupLinks: { id: string; note: string | null; usedAt: string | null; expiresAt: string }[] };
 
-function Dashboard() {
+function Dashboard({ reloadMe }: { reloadMe: () => void }) {
   const { data, error, reload } = useApi<Overview>("/api/admin/overview");
   const [note, setNote] = useState("");
   const [link, setLink] = useState<string | null>(null);
@@ -21,7 +21,8 @@ function Dashboard() {
       <h1>Admin</h1>
       <span className="muted">Only you see this. {data.groups.length} {data.groups.length === 1 ? "group" : "groups"} · {people} {people === 1 ? "person" : "people"} · {locked} {locked === 1 ? "board" : "boards"} locked.</span>
       <div className="admin-forms">
-      <CreateGroup onCreated={reload} />
+      {/* The menu needs to hear about a new group too, for the group switcher. */}
+      <CreateGroup onCreated={() => (reload(), reloadMe())} />
       <div className="card dashed stack" style={{ maxWidth: "36rem" }}>
         <strong>Or let someone else set one up</strong>
         <span className="muted">Makes a one-time link, valid for 30 days. Whoever uses it becomes that group&rsquo;s admin.</span>
@@ -65,5 +66,5 @@ function Dashboard() {
 }
 
 export default function Page() {
-  return <Shell>{(me) => (me.isSiteAdmin ? <Dashboard /> : <main className="page narrow"><p className="error">Site admin only.</p></main>)}</Shell>;
+  return <Shell>{(me, reloadMe) => (me.isSiteAdmin ? <Dashboard reloadMe={reloadMe} /> : <main className="page narrow"><p className="error">Site admin only.</p></main>)}</Shell>;
 }
