@@ -1,0 +1,116 @@
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { loginTokens, sessions, users } from "@/db/schema";
+import { AppError, normalizeEmail, type Ctx } from "./context";
+import { hashToken, LOGIN_LINK_TTL, newToken, SESSION_TTL } from "./tokens";
+
+export type User = typeof users.$inferSelect;
+
+/** Create a reusable, year-long sign-in link for a user. Included in every email. */
+export async function issueSignInLink(ctx: Ctx, userId: string): Promise<string> {
+  const token = newToken();
+  await ctx.db.insert(loginTokens).values({
+    userId,
+    tokenHash: hashToken(token),
+    expiresAt: new Date(ctx.now().getTime() + LOGIN_LINK_TTL),
+  });
+  return `${ctx.appUrl}/api/auth/verify?token=${token}`;
+}
+
+export async function sendSignInEmail(ctx: Ctx, user: User): Promise<void> {
+  const link = await issueSignInLink(ctx, user.id);
+  await ctx.sendMail({
+    to: user.email,
+    subject: "Your Resolution Bingo sign-in link",
+    text: `Hi ${user.name},\n\nOpen this link to sign in to Resolution Bingo:\n${link}\n\nIt is personal to you, so please don't forward this email.`,
+  });
+}
+
+/**
+ * "Email me a link" from the sign-in page. Unknown emails get no email and no
+ * error, so the page never reveals who has an account. A site admin's email is
+ * created on first use, which is how the very first account comes to exist.
+ */
+export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
+  const email = normalizeEmail(rawEmail);
+  let [user] = await ctx.db.select().from(users).where(eq(users.email, email));
+  if (!user && ctx.siteAdminEmails.includes(email)) {
+    [user] = await ctx.db
+      .insert(users)
+      .values({ email, name: email.split("@")[0], isSiteAdmin: true })
+      .returning();
+  }
+  if (!user) return;
+  try {
+    await sendSignInEmail(ctx, user);
+  } catch (err) {
+    // Never let a mail failure show up as an error only for real accounts.
+    console.error("sign-in email failed", err);
+  }
+}
+
+/** Exchange a sign-in link token for a session token (to be set as a cookie). */
+export async function signInWithToken(ctx: Ctx, token: string): Promise<string> {
+  const now = ctx.now();
+  const [row] = await ctx.db
+    .select()
+    .from(loginTokens)
+    .where(
+      and(
+        eq(loginTokens.tokenHash, hashToken(token)),
+        gt(loginTokens.expiresAt, now),
+        isNull(loginTokens.revokedAt),
+      ),
+    );
+  if (!row) throw new AppError(401, "bad_link", "This sign-in link is no longer valid.");
+  const [user] = await ctx.db.select().from(users).where(eq(users.id, row.userId));
+  const shouldBeAdmin = ctx.siteAdminEmails.includes(user.email);
+  if (user.isSiteAdmin !== shouldBeAdmin) {
+    await ctx.db.update(users).set({ isSiteAdmin: shouldBeAdmin }).where(eq(users.id, user.id));
+  }
+  const sessionToken = newToken();
+  await ctx.db.insert(sessions).values({
+    userId: row.userId,
+    tokenHash: hashToken(sessionToken),
+    expiresAt: new Date(now.getTime() + SESSION_TTL),
+  });
+  return sessionToken;
+}
+
+export type Viewer = {
+  /** Whose account requests act in (differs from `actor` under admin "view as"). */
+  user: User;
+  /** Who is really signed in. */
+  actor: User;
+};
+
+export async function getViewer(ctx: Ctx, sessionToken: string | undefined): Promise<Viewer | null> {
+  if (!sessionToken) return null;
+  const [session] = await ctx.db
+    .select()
+    .from(sessions)
+    .where(and(eq(sessions.tokenHash, hashToken(sessionToken)), gt(sessions.expiresAt, ctx.now())));
+  if (!session) return null;
+  const [row] = await ctx.db.select().from(users).where(eq(users.id, session.userId));
+  if (!row) return null;
+  // Site admin follows the current config, not what was true at sign-in.
+  const actor = { ...row, isSiteAdmin: ctx.siteAdminEmails.includes(row.email) };
+  let user = actor;
+  if (session.actingAsUserId && actor.isSiteAdmin) {
+    const [target] = await ctx.db.select().from(users).where(eq(users.id, session.actingAsUserId));
+    if (target) user = target;
+  }
+  return { user, actor };
+}
+
+export async function signOut(ctx: Ctx, sessionToken: string): Promise<void> {
+  await ctx.db.delete(sessions).where(eq(sessions.tokenHash, hashToken(sessionToken)));
+}
+
+/** Ends every session and cancels every emailed link for this user. */
+export async function signOutEverywhere(ctx: Ctx, userId: string): Promise<void> {
+  await ctx.db.delete(sessions).where(eq(sessions.userId, userId));
+  await ctx.db
+    .update(loginTokens)
+    .set({ revokedAt: ctx.now() })
+    .where(and(eq(loginTokens.userId, userId), isNull(loginTokens.revokedAt)));
+}

@@ -8,6 +8,13 @@
       "when": 1798737753345,
       "tag": "0000_daffy_maggott",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798738540647,
+      "tag": "0001_classy_terrax",
+      "breakpoints": true
     }
   ]
 }
