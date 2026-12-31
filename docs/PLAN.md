@@ -1,0 +1,60 @@
+# Resolution Bingo: plan
+
+A small web app for a family's New Year's resolution bingo. Built for a handful
+of people; a second group is possible but unlikely.
+
+## Decisions
+
+| Area | Decision |
+|---|---|
+| Stack | One Next.js app on Vercel, Postgres, Drizzle ORM |
+| Sign-in | No passwords. Invite link to join, then an emailed sign-in link |
+| Sign-in links | Reusable, valid for a year, included in every email the app sends, revocable with "sign out everywhere" |
+| Email | Gmail SMTP with an app password, sent from Fred's address (as in five-iron-scraper) |
+| Board | 5x5, centre is "Birthday" and free from day one |
+| Resolutions | 24 per board: 8 easy, 8 medium, 8 hard |
+| Placement | Server shuffles once at lock. Every row, column and diagonal gets at least 1 easy and at most 2 hard (`src/lib/shuffle.ts`) |
+| After lock | Wording can be fixed; position and difficulty cannot change. Site admin can override |
+| Icons | Agent with two tools: search the icon library, or draw a family-friendly icon when nothing fits. Output is sanitized; a default icon is the fallback |
+| Tick emails | Sent to the group 10 minutes after a tick; unticking inside that window cancels it |
+| Monthly email | 1st of the month: progress, lines closest to bingo, easy goals still open |
+| Layout | One responsive layout with grid and list views; per-user large-text setting |
+
+## Roles
+
+- **Site admin (Fred):** admin dashboard listing every group, member and board;
+  creates one-time "create a group" links; can "view as" any user (banner shown,
+  changes logged).
+- **Group admin:** uses a create-a-group link, shares the invite link, removes
+  members, sets and extends the entry deadline, opens next year's season.
+- **Member:** fills in and ticks their own board; sees other boards in the group.
+
+## Deadline
+
+Reminders go to people with unfinished drafts 3 days and 1 day before. After the
+deadline a draft cannot be locked unless the group admin extends it for that person.
+
+## Years
+
+A **season** is one group's bingo for one year. A **board** belongs to one member
+and one season, with a unique constraint of one board per member per season.
+Earlier seasons stay viewable, read-only.
+
+## Data model
+
+See `src/db/schema.ts`: users, groups, group_create_links, memberships, seasons,
+boards, resolutions, login_tokens, sessions, events.
+
+## Phases
+
+1. **Usable board:** groups, invites, sign-in, resolution entry, shuffle, board
+   and list views, tick/untick, celebration, themes, large text, admin dashboard.
+2. **Social:** tick emails, icon agent, group page polish.
+3. **Extras:** monthly email, "view as", profile photos.
+
+## Open items
+
+- Scheduler for the 10-minute tick emails: check what Vercel cron allows on the
+  current plan; fall back to a Railway scheduled job.
+- Where Postgres lives (Railway, or a database added through Vercel).
+- Which animated icon library to use (licence check).
