@@ -1,6 +1,6 @@
 # Resolution Bingo: plan
 
-A small web app for a family's New Year's resolution bingo. Built for a handful
+A small web app for New Year's resolution bingo with family and friends. Built for a handful
 of people; a second group is possible but unlikely.
 
 ## Decisions

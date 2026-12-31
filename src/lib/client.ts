@@ -32,6 +32,11 @@ export async function api<T = unknown>(path: string, init?: { method?: string; b
   }
 }
 
+const otherUser = (me: Me) => {
+  const was = cache.get("/api/me") as Me | undefined;
+  return Boolean(was && was.user.id !== me.user.id);
+};
+
 /** The last answer for a path, if there is one. */
 export const cached = <T,>(path: string) => (cache.get(path) as T | undefined) ?? null;
 
@@ -53,6 +58,11 @@ export function useApi<T>(path: string | null, keep: (data: T) => boolean = () =
         // Something changed while this was on its way: ask again rather than show the old answer.
         if (at !== changes) {
           if (live) setN((x) => x + 1);
+          return;
+        }
+        if (path === "/api/me" && otherUser(d as Me)) {
+          // Someone else signed in from another tab. Start clean rather than mix two people's pages.
+          window.location.reload();
           return;
         }
         if (keepRef.current(d)) cache.set(path, d);
@@ -115,10 +125,19 @@ export const localDay = (iso: string) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
-/** End of a YYYY-MM-DD day in the viewer's time zone, or null for an empty date input. */
-export const endOfDay = (d: string) => (d ? new Date(`${d}T23:59:00`).toISOString() : null);
+/** Latest day the date inputs accept. */
+export const MAX_DAY = "2100-12-31";
+/** End of a YYYY-MM-DD day in the viewer's time zone, or null for an empty or impossible date. */
+export const endOfDay = (d: string) => (/^\d{4}-\d\d-\d\d$/.test(d) ? new Date(`${d}T23:59:00`).toISOString() : null);
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
+
+/** A due date. It's set as the end of a day where the admin lives; anywhere that isn't also the end of the day gets the time too. */
+export const fmtDue = (iso: string) => {
+  const d = new Date(iso);
+  if (d.getHours() === 23 && d.getMinutes() === 59) return fmtDate(iso);
+  return `${fmtDate(iso)} at ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+};
 
 const noop = () => () => {};
 /** A query-string value from the address bar (null while rendering on the server). */

@@ -145,7 +145,12 @@ export async function setRole(
         throw new AppError(409, "last_admin", "A group needs an admin. Make someone else an admin first.");
       }
     }
-    await tx.update(memberships).set({ role }).where(eq(memberships.id, m.id));
+    const changed = await tx
+      .update(memberships)
+      .set({ role })
+      .where(and(eq(memberships.id, m.id), isNull(memberships.removedAt)))
+      .returning({ id: memberships.id });
+    if (!changed.length) throw new AppError(409, "removed", "Add this person back to the group first.");
   });
 }
 
@@ -300,10 +305,13 @@ async function loadMember(ctx: Ctx, groupId: string, membershipId: string) {
 export async function removeMember(ctx: Ctx, viewer: Viewer, groupId: string, membershipId: string) {
   await requireGroupAdmin(ctx, viewer, groupId);
   const m = await loadMember(ctx, groupId, membershipId);
-  if (m.role === "admin") {
-    throw new AppError(409, "is_admin", "Make this person a regular member before removing them.");
-  }
-  await ctx.db.update(memberships).set({ removedAt: ctx.now() }).where(eq(memberships.id, m.id));
+  // Checked in the update itself, in case someone makes them an admin at the same moment.
+  const removed = await ctx.db
+    .update(memberships)
+    .set({ removedAt: ctx.now() })
+    .where(and(eq(memberships.id, m.id), eq(memberships.role, "member")))
+    .returning({ id: memberships.id });
+  if (!removed.length) throw new AppError(409, "is_admin", "Make this person a regular member before removing them.");
 }
 
 /** Group admin: bring back someone who was removed. */
@@ -326,7 +334,8 @@ export async function listMyGroups(ctx: Ctx, viewer: Viewer) {
     .select({ id: groups.id, name: groups.name, role: memberships.role })
     .from(memberships)
     .innerJoin(groups, eq(groups.id, memberships.groupId))
-    .where(and(eq(memberships.userId, viewer.user.id), isNull(memberships.removedAt)));
+    .where(and(eq(memberships.userId, viewer.user.id), isNull(memberships.removedAt)))
+    .orderBy(groups.name, groups.id);
 }
 
 /**

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CreateGroup } from "@/components/CreateGroup";
 import { Shell } from "@/components/Shell";
 import { Skeleton } from "@/components/Skeleton";
-import { api, fmtDate, useApi, type GroupView } from "@/lib/client";
+import { api, fmtDate, fmtDue, useApi, type GroupView } from "@/lib/client";
 
 type Overview = { groups: GroupView[]; groupLinks: { id: string; note: string | null; usedAt: string | null; expiresAt: string }[] };
 
@@ -41,7 +41,7 @@ function Dashboard() {
       {data.groups.map((g) => (
         <section key={g.group.id} className="stack">
           <h2 style={{ fontSize: "1.5rem" }}>{g.group.name} · {g.season.year}</h2>
-          <span className="muted">{g.season.deadline ? `Due ${fmtDate(g.season.deadline)}` : "No due date"}</span>
+          <span className="muted">{g.season.deadline ? `Due ${fmtDue(g.season.deadline)}` : "No due date"}</span>
           <div className="scroll-x">
             <table>
               <thead><tr><th>Person</th><th>Role</th><th>Board</th><th>Progress</th><th></th></tr></thead>

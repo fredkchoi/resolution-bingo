@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { BusyButton } from "@/components/BusyButton";
-import { api, endOfDay, useQueryParam } from "@/lib/client";
+import { api, endOfDay, MAX_DAY, useQueryParam } from "@/lib/client";
 
 /** Opened from a one-time link made by the site admin. */
 export default function Page() {
@@ -43,11 +43,11 @@ export default function Page() {
             <h1>Start a group</h1>
             <p className="muted">You&rsquo;ll be the group admin: you share the invite link and can set a date for resolutions to be written by.</p>
             {err && <p className="error" role="alert">{err}</p>}
-            <label className="field">Group name<input required maxLength={80} placeholder="The Smith family" value={f.groupName} onChange={set("groupName")} /></label>
+            <label className="field">Group name<input required maxLength={80} placeholder="The Smiths, Book club" value={f.groupName} onChange={set("groupName")} /></label>
             <label className="field">Your name<input required maxLength={80} value={f.name} onChange={set("name")} /></label>
             <label className="field">Email<input type="email" required value={f.email} onChange={set("email")} /></label>
             <label className="field">Year<input type="number" required min={2026} max={2100} value={f.year} onChange={set("year")} /></label>
-            <label className="field">Resolutions due by (optional)<input type="date" value={f.deadline} onChange={set("deadline")} /></label>
+            <label className="field">Resolutions due by (optional)<input type="date" max={MAX_DAY} value={f.deadline} onChange={set("deadline")} /></label>
             <BusyButton busy={busy} busyLabel="Creating your group…" disabled={!token}>Create group</BusyButton>
           </form>
         )}
