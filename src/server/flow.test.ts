@@ -85,6 +85,17 @@ describe("names", () => {
     await joinGroup(t.ctx, { inviteCode: code, person: { name: "Not Fred", email: "fred@example.com" } });
     expect((await getGroupView(t.ctx, fred, group.id)).members.map((m) => m.name).sort()).toEqual(["Anthea", "Fred"]);
   });
+
+  it("joining never names a still-unnamed admin account", async () => {
+    const { fred, group } = await setup();
+    const code = (await getGroupView(t.ctx, fred, group.id)).group.inviteCode!;
+    t.ctx.siteAdminEmails.push("boss@example.com");
+    await requestSignIn(t.ctx, "boss@example.com"); // auto-created as "Boss", placeholder
+    await joinGroup(t.ctx, { inviteCode: code, person: { name: "Stinky", email: "boss@example.com" } });
+    const names = (await getGroupView(t.ctx, fred, group.id)).members.map((m) => m.name);
+    expect(names).toContain("Boss");
+    expect(names).not.toContain("Stinky");
+  });
 });
 
 describe("sign-in limits", () => {

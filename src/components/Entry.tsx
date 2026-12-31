@@ -42,14 +42,19 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
       latest.current.texts[d].filter((t) => t.trim()).map((text) => ({ text, difficulty: d })),
     ),
   });
-  /** Resolves true when the save landed. Saves run one after another, never overlapping. */
-  const save = (): Promise<boolean> => {
+  /** Resolves "ok" when the save landed, "locked" if the board is already locked. One at a time. */
+  const save = (): Promise<"ok" | "locked" | "failed"> => {
     dirty.current = false;
     setSaved("saving");
     const run = inflight.current.then(() =>
       api(url, { method: "PUT", body: payload() }).then(
-        () => (setSaved(dirty.current ? "unsaved" : "saved"), true),
-        (e) => (setSaved("error"), setErr((e as Error).message), false),
+        () => (setSaved(dirty.current ? "unsaved" : "saved"), "ok" as const),
+        (e) => {
+          if ((e as { code?: string }).code === "locked") return "locked" as const;
+          setSaved("error");
+          setErr((e as Error).message);
+          return "failed" as const;
+        },
       ),
     );
     inflight.current = run;
@@ -78,7 +83,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
       window.removeEventListener("pagehide", flush);
       flush();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [url]);
 
   const count = (d: Diff) => texts[d].filter((t) => t.trim()).length;
@@ -91,7 +96,10 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
     setErr(null);
     try {
       // Finish any pending save first, so the lock sees the final wording.
-      if (!(await save())) throw new Error("Couldn't save your latest changes, so the board was not locked. Try again.");
+      const result = await save();
+      // Already locked (a retry after the first attempt's reply was lost): that is success.
+      if (result === "locked") return onLocked();
+      if (result === "failed") throw new Error("Couldn't save your latest changes, so the board was not locked. Try again.");
       await api(`/api/groups/${groupId}/board/lock`, { method: "POST", body: {} });
       onLocked();
     } catch (e) {

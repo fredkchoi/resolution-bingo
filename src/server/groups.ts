@@ -14,7 +14,7 @@ import { GROUP_LINK_TTL, hashToken, newToken } from "./tokens";
 
 type Person = { name: string; email: string };
 
-async function findOrCreateUser(ctx: Ctx, person: Person): Promise<User> {
+async function findOrCreateUser(ctx: Ctx, person: Person, adoptName = false): Promise<User> {
   const email = normalizeEmail(person.email);
   const name = person.name.trim();
   if (!name) throw new AppError(400, "name_required", "Please enter your name.");
@@ -24,9 +24,9 @@ async function findOrCreateUser(ctx: Ctx, person: Person): Promise<User> {
     .values({ email, name, isSiteAdmin: ctx.siteAdminEmails.includes(email) })
     .onConflictDoNothing();
   const [user] = await ctx.db.select().from(users).where(eq(users.email, email));
-  // Only an auto-created account that nobody has named yet takes the name just typed.
-  // A real name is never changed from here: this path needs no sign-in.
-  if (user.nameIsPlaceholder) {
+  // Only an auto-created account that nobody has named yet takes the name just typed, and only
+  // when creating a group (which needs the site admin's one-time link). Joining never renames.
+  if (adoptName && user.nameIsPlaceholder) {
     await ctx.db.update(users).set({ name, nameIsPlaceholder: false }).where(eq(users.id, user.id));
     return { ...user, name, nameIsPlaceholder: false };
   }
@@ -89,7 +89,7 @@ export async function createGroup(
       )
       .returning();
     if (!link) throw new AppError(403, "bad_link", "This link has been used or has expired.");
-    const user = await findOrCreateUser(t, input.admin);
+    const user = await findOrCreateUser(t, input.admin, true);
     const [group] = await tx
       .insert(groups)
       .values({ name: groupName, inviteCode: newToken(12) })
