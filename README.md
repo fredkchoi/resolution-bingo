@@ -1,6 +1,6 @@
 # resolution-bingo
 
-Family New Year's resolution bingo. Plan and decisions: [docs/PLAN.md](docs/PLAN.md).
+New Year's resolution bingo for family and friends. Plan and decisions: [docs/PLAN.md](docs/PLAN.md).
 
 ## Run locally
 

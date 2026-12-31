@@ -65,6 +65,17 @@ describe("sign-in", () => {
     expect(fred.actor.isSiteAdmin).toBe(true);
   });
 
+  it("lets someone ask again at once when the email failed to send", async () => {
+    await requestSignIn(t.ctx, "fred@example.com");
+    t.setNow(new Date("2027-01-02T12:01:00Z"));
+    const send = t.ctx.sendMail;
+    t.ctx.sendMail = async () => { throw new Error("mail is down"); };
+    await requestSignIn(t.ctx, "fred@example.com");
+    t.ctx.sendMail = send;
+    await requestSignIn(t.ctx, "fred@example.com");
+    expect(t.outbox).toHaveLength(2);
+  });
+
   it("links are reusable until signed out everywhere", async () => {
     await requestSignIn(t.ctx, "fred@example.com");
     const token = t.lastToken("fred@example.com")!;

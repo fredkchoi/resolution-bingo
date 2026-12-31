@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { cached, useApi, type Me } from "@/lib/client";
 import { Landing } from "./Landing";
 import { Skeleton } from "./Skeleton";
@@ -20,21 +20,34 @@ function lastGroup(me: Me): string | undefined {
 
 /** For people in several groups: jump to the same page in another one. */
 function GroupSwitcher({ me, current, onGroupPage }: { me: Me; current?: string; onGroupPage: boolean }) {
-  const router = useRouter();
-  const member = me.groups.some((g) => g.id === current);
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const now = me.groups.find((g) => g.id === current);
   return (
-    <span className="switcher">
-      <select
-        aria-label="Switch group"
-        value={member ? current : ""}
-        onChange={(e) => router.push(`/g/${e.target.value}${onGroupPage ? "/group" : ""}`)}
-      >
-        {!member && <option value="" disabled>Choose a group</option>}
-        {me.groups.map((g) => (
-          <option key={g.id} value={g.id}>{g.name}</option>
-        ))}
-      </select>
-      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg>
+    <span
+      className="switcher"
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        setOpen(false);
+        button.current?.focus();
+      }}
+    >
+      {/* Safari doesn't focus a button on click, and the list closes when focus leaves it. */}
+      <button ref={button} aria-expanded={open} onClick={(e) => (e.currentTarget.focus(), setOpen(!open))}>
+        <span className="sr-only">Switch group. Now: </span>
+        <span className="name">{now?.name ?? "Choose a group"}</span>
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg>
+      </button>
+      {open && (
+        <span className="menu" tabIndex={-1}>
+          {me.groups.map((g) => (
+            <Link key={g.id} href={`/g/${g.id}${onGroupPage ? "/group" : ""}`} aria-current={g.id === current ? "true" : undefined} onClick={() => (setOpen(false), button.current?.focus())}>
+              {g.name}
+            </Link>
+          ))}
+        </span>
+      )}
     </span>
   );
 }
