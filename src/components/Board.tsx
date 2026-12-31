@@ -241,8 +241,10 @@ export function Board({
             )}
             {canEdit && editing !== null && (
               <div className="row">
-                <button className="btn grow" onClick={() => setEditing(null)}>Cancel</button>
-                <button className="btn primary grow" onClick={() => saveText(open)} disabled={busy || !editing.trim()}>Save</button>
+                <button className="btn grow" onClick={() => setEditing(null)} disabled={busy}>Cancel</button>
+                <button className={`btn primary grow${busy ? " busy" : ""}`} onClick={() => saveText(open)} disabled={busy || !editing.trim()} aria-busy={busy}>
+                  {busy ? <><span className="spinner" aria-hidden="true" /> Saving</> : "Save"}
+                </button>
               </div>
             )}
             {!canEdit && <p className="muted">{open.completedAt ? "Done." : "Not done yet."}</p>}

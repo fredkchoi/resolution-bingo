@@ -22,6 +22,7 @@ export type EmailContent = {
   heading: string;
   /** Plain paragraphs; each is escaped. */
   paragraphs: string[];
+  /** Keep the label to a couple of words, so it stays on one line on a phone. */
   button: { label: string; url: string };
   /** Small print under the button. */
   footnote?: string;
@@ -44,6 +45,8 @@ function squares(): string {
 /**
  * One layout for every email the app sends: table-based with inline styles, which is what
  * mail apps reliably render. Returns the HTML and a plain-text version of the same message.
+ * The full address is only in the plain-text version: it's long, and showing it on screen
+ * means a screenshot of the email gives away the sign-in link.
  */
 export function renderEmail(c: EmailContent): { html: string; text: string } {
   const paragraphs = c.paragraphs
@@ -63,25 +66,25 @@ export function renderEmail(c: EmailContent): { html: string; text: string } {
 <body style="margin:0;padding:0;background:#F4F4EF;">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(c.preview)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F4EF;">
-<tr><td align="center" style="padding:32px 16px;">
+<tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFFFF;border:1px solid #D3D6DA;border-radius:16px;">
-<tr><td style="padding:28px 32px 0;">
+<tr><td style="padding:24px 24px 0;">
 <table role="presentation" cellpadding="0" cellspacing="0"><tr>${squares()}</tr></table>
 <p style="margin:14px 0 0;font-family:${SERIF};font-size:20px;line-height:24px;font-weight:700;color:#171923;">Resolution Bingo</p>
 </td></tr>
-<tr><td style="padding:24px 32px 8px;">
-<h1 style="margin:0 0 16px;font-family:${SERIF};font-size:30px;line-height:34px;font-weight:700;color:#171923;">${esc(c.heading)}</h1>
+<tr><td style="padding:24px 24px 8px;">
+<h1 style="margin:0 0 16px;font-family:${SERIF};font-size:26px;line-height:31px;font-weight:700;color:#171923;">${esc(c.heading)}</h1>
 ${paragraphs}
 </td></tr>
-<tr><td style="padding:4px 32px 8px;">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td style="background:#171923;border-radius:999px;">
-<a href="${esc(c.button.url)}" style="display:inline-block;padding:15px 30px;font-family:${SANS};font-size:17px;line-height:20px;font-weight:700;color:#FFFFFF;text-decoration:none;">${esc(c.button.label)}</a>
+<tr><td style="padding:4px 24px 8px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td align="center" style="background:#171923;border-radius:999px;">
+<a href="${esc(c.button.url)}" style="display:block;padding:16px 20px;text-align:center;font-family:${SANS};font-size:17px;line-height:20px;font-weight:700;color:#FFFFFF;text-decoration:none;">${esc(c.button.label)}</a>
 </td></tr></table>
 </td></tr>
-<tr><td style="padding:16px 32px 28px;">
+<tr><td style="padding:16px 24px 24px;">
 ${c.footnote ? `<p style="margin:0 0 12px;font-family:${SANS};font-size:14px;line-height:20px;color:#55565A;">${esc(c.footnote)}</p>` : ""}
-<p style="margin:0;font-family:${SANS};font-size:13px;line-height:19px;color:#55565A;">Button not working? Copy this link into your browser:<br><a href="${esc(c.button.url)}" style="color:#3443A8;word-break:break-all;">${esc(c.button.url)}</a></p>
+<p style="margin:0;font-family:${SANS};font-size:13px;line-height:19px;color:#55565A;">Button not working? <a href="${esc(c.button.url)}" style="color:#3443A8;">Use this link instead</a>.</p>
 </td></tr>
 </table>
 </td></tr>

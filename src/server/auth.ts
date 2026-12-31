@@ -33,7 +33,7 @@ export async function sendSignInEmail(ctx: Ctx, user: User): Promise<void> {
     preview: "One tap and you're in. No password needed.",
     heading: `${hello}, here's your sign-in link`,
     paragraphs: ["Tap the button to open your bingo card. It signs you in on this device, with no password to remember."],
-    button: { label: "Sign in to Resolution Bingo", url: link },
+    button: { label: "Sign in", url: link },
     footnote: "This link is personal to you, so please don't forward this email.",
   });
   await ctx.sendMail({ to: user.email, subject: "Your Resolution Bingo sign-in link", text, html });
@@ -48,7 +48,7 @@ export async function sendRunGroupEmail(ctx: Ctx, user: User, from: string, grou
       `${from} started a New Year's resolution bingo called ${groupName} and made you its admin.`,
       "Sign in to write your own 24 resolutions, invite everyone else, and set the date they're due.",
     ],
-    button: { label: "Open Resolution Bingo", url: await issueSignInLink(ctx, user.id) },
+    button: { label: "Get started", url: await issueSignInLink(ctx, user.id) },
     footnote: "This link signs you in and is personal to you, so please don't forward this email.",
   });
   await ctx.sendMail({ to: user.email, subject: `You're running ${groupName} on Resolution Bingo`, text, html });

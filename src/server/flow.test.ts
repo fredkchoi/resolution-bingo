@@ -269,6 +269,12 @@ describe("boards", () => {
     const after = await getMyBoard(t.ctx, anthea, group.id);
     expect(after.resolutions.find((r) => r.id === at(0).id)).toMatchObject({ text: "Better wording", position: 0 });
 
+    // A reworded square gets its label the same way as at lock; if Claude is down, the basic one.
+    t.ctx.labelSquares = async (texts) => texts.map(() => ({ shortLabel: "From Claude", iconKey: "bike" }));
+    expect(await editText(t.ctx, anthea, at(0).id, "Ride to work")).toEqual({ text: "Ride to work", shortLabel: "From Claude", iconKey: "bike" });
+    t.ctx.labelSquares = async () => { throw new Error("down"); };
+    expect(await editText(t.ctx, anthea, at(0).id, "Run a marathon")).toEqual({ text: "Run a marathon", shortLabel: "Run marathon", iconKey: "stopwatch" });
+
     // Fred is site admin, so he may; a plain member of another board may not.
     await joinGroup(t.ctx, { inviteCode: (await getGroupView(t.ctx, fred, group.id)).group.inviteCode!, person: { name: "Mom", email: "mom@example.com" } });
     const mom = await signIn("mom@example.com");
