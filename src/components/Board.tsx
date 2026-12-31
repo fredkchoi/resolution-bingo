@@ -29,6 +29,7 @@ export function Board({
   const [open, setOpen] = useState<Square | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [party, setParty] = useState<{ n: number; text: string } | null>(null);
+  const [partyId, setPartyId] = useState(0); // new key per celebration, so the animation restarts
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -76,6 +77,7 @@ export function Board({
       setOpen(null);
       if (value) {
         setParty({ n: r.newBingos > 0 ? 2 : 1, text: r.newBingos > 0 ? bingoMessage(r.newBingos) : "Ticked off. Nice work." });
+        setPartyId((n) => n + 1);
         clearTimeout(timer.current);
         timer.current = setTimeout(() => setParty(null), 2600);
       }
@@ -244,7 +246,7 @@ export function Board({
       {party && (
         <>
           <div className="toast" role="status">{party.text}</div>
-          <Confetti burst={party.n} />
+          <Confetti key={partyId} burst={party.n} />
         </>
       )}
     </div>

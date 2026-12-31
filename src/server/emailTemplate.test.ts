@@ -15,7 +15,11 @@ describe("renderEmail", () => {
     expect(out.html).toContain("Hi &lt;b&gt;Bob&lt;/b&gt; &amp; co");
   });
   it("puts the link on the button and in the plain-text version", () => {
-    expect(out.html).toContain('href="https://x.test/api/auth/verify?token=abc&amp;x=1"');
+    const url = "https://x.test/api/auth/verify?token=abc&amp;x=1";
+    const links = [...out.html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => ({ href: m[1], label: m[2] }));
+    // The button and the copy-paste fallback are checked separately.
+    expect(links.find((l) => l.label === "Sign in")?.href).toBe(url);
+    expect(links.find((l) => l.label === url)?.href).toBe(url);
     expect(out.text).toContain("Sign in: https://x.test/api/auth/verify?token=abc&x=1");
   });
 });

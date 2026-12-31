@@ -41,10 +41,13 @@ function appUrl(): string {
   if (explicit) {
     try {
       // Keep only scheme and host, so a pasted path, "#signin" or trailing slash does no harm.
-      return new URL(explicit).origin;
+      const url = new URL(explicit);
+      // "localhost:3000" parses as a URL with scheme "localhost:", whose origin is "null".
+      if (url.protocol === "https:" || url.protocol === "http:") return url.origin;
     } catch {
-      console.error("APP_URL is not a valid URL; ignoring it");
+      // falls through to the message below
     }
+    console.error("APP_URL must start with http:// or https://; ignoring it");
   }
   return "http://localhost:3000";
 }

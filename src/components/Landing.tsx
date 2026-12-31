@@ -50,6 +50,7 @@ export function Landing() {
   const ticked = new Set(done);
   const bingos = completedLines(ticked).length;
   const [party, setParty] = useState(0); // lines completed by the last tap
+  const [partyId, setPartyId] = useState(0); // new key per celebration, so the animation restarts
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   // Tapping a square that completes a new line gets the same celebration as the real board.
@@ -59,6 +60,7 @@ export function Landing() {
     const gained = completedLines(new Set(next)).length - bingos;
     if (gained > 0) {
       setParty(gained);
+      setPartyId((n) => n + 1);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setParty(0), 2600);
     }
@@ -117,7 +119,7 @@ export function Landing() {
       {party > 0 && (
         <>
           <div className="toast" role="status">{bingoMessage(party)}</div>
-          <Confetti burst={2} />
+          <Confetti key={partyId} burst={2} />
         </>
       )}
     </>
