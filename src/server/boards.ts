@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { boards, events, memberships, resolutions } from "@/db/schema";
 import { assignPositions, completedLines, PER_DIFFICULTY, type Difficulty } from "@/lib/shuffle";
 import type { Viewer } from "./auth";
@@ -42,9 +42,6 @@ export async function saveDraft(
   input: { items: DraftItem[]; theme?: string },
 ) {
   const { board } = await getMyBoard(ctx, viewer, groupId);
-  if (board.status !== "draft") {
-    throw new AppError(409, "locked", "This board is locked. Only wording can change now.");
-  }
   if (input.theme && !THEMES.includes(input.theme as Theme)) {
     throw new AppError(400, "bad_theme", "Unknown color theme.");
   }
@@ -57,6 +54,11 @@ export async function saveDraft(
     }
   }
   await ctx.db.transaction(async (tx) => {
+    // Row lock: an autosave can never interleave with a lock of the same board.
+    const [fresh] = await tx.select().from(boards).where(eq(boards.id, board.id)).for("update");
+    if (fresh.status !== "draft") {
+      throw new AppError(409, "locked", "This board is locked. Only wording can change now.");
+    }
     await tx.delete(resolutions).where(eq(resolutions.boardId, board.id));
     if (items.length) {
       await tx.insert(resolutions).values(items.map((i) => ({ ...i, boardId: board.id })));
@@ -75,26 +77,31 @@ export async function setTheme(ctx: Ctx, viewer: Viewer, groupId: string, theme:
 
 /** Shuffle and lock. Needs all 24 resolutions and must be before the deadline (or an extension). */
 export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
-  const { board, season, resolutions: items } = await getMyBoard(ctx, viewer, groupId);
-  if (board.status !== "draft") throw new AppError(409, "locked", "This board is already locked.");
-  const deadline = board.deadlineOverride ?? season.deadline;
-  if (ctx.now() > deadline && !viewer.actor.isSiteAdmin) {
-    throw new AppError(403, "past_deadline", "The deadline has passed. Ask your group admin for more time.");
-  }
-  for (const d of ["easy", "medium", "hard"] as const) {
-    const n = items.filter((i) => i.difficulty === d).length;
-    if (n !== PER_DIFFICULTY) {
-      throw new AppError(400, "incomplete", `You need ${PER_DIFFICULTY} ${d} resolutions; you have ${n}.`);
-    }
-  }
-  const positions = assignPositions(items.map((i) => ({ id: i.id, difficulty: i.difficulty })));
+  const { board: mine, season } = await getMyBoard(ctx, viewer, groupId);
   await ctx.db.transaction(async (tx) => {
-    const updated = await tx
+    // Everything is checked and written under a row lock on the board.
+    const [board] = await tx.select().from(boards).where(eq(boards.id, mine.id)).for("update");
+    if (board.status !== "draft") throw new AppError(409, "locked", "This board is already locked.");
+    // A personal extension can only ever add time.
+    const deadline =
+      board.deadlineOverride && board.deadlineOverride > season.deadline
+        ? board.deadlineOverride
+        : season.deadline;
+    if (ctx.now() > deadline && !viewer.actor.isSiteAdmin) {
+      throw new AppError(403, "past_deadline", "The deadline has passed. Ask your group admin for more time.");
+    }
+    const items = await tx.select().from(resolutions).where(eq(resolutions.boardId, board.id));
+    for (const d of ["easy", "medium", "hard"] as const) {
+      const n = items.filter((i) => i.difficulty === d).length;
+      if (n !== PER_DIFFICULTY) {
+        throw new AppError(400, "incomplete", `You need ${PER_DIFFICULTY} ${d} resolutions; you have ${n}.`);
+      }
+    }
+    const positions = assignPositions(items.map((i) => ({ id: i.id, difficulty: i.difficulty })));
+    await tx
       .update(boards)
       .set({ status: "locked", lockedAt: ctx.now() })
-      .where(and(eq(boards.id, board.id), eq(boards.status, "draft")))
-      .returning();
-    if (!updated.length) throw new AppError(409, "locked", "This board is already locked.");
+      .where(eq(boards.id, board.id));
     for (const [id, position] of positions) {
       await tx.update(resolutions).set({ position }).where(eq(resolutions.id, id));
     }
@@ -106,14 +113,20 @@ export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
 /** Load a resolution and check the viewer owns its board (site admin may act for anyone). */
 async function loadOwned(ctx: Ctx, viewer: Viewer, resolutionId: string) {
   const [row] = await ctx.db
-    .select({ resolution: resolutions, board: boards, ownerId: memberships.userId })
+    .select({
+      resolution: resolutions,
+      board: boards,
+      ownerId: memberships.userId,
+      removedAt: memberships.removedAt,
+    })
     .from(resolutions)
     .innerJoin(boards, eq(boards.id, resolutions.boardId))
     .innerJoin(memberships, eq(memberships.id, boards.membershipId))
     .where(eq(resolutions.id, resolutionId));
   if (!row) throw new AppError(404, "not_found", "Resolution not found.");
-  if (row.ownerId !== viewer.user.id && !viewer.actor.isSiteAdmin) {
-    throw new AppError(403, "forbidden", "This is not your board.");
+  if (!viewer.actor.isSiteAdmin) {
+    if (row.ownerId !== viewer.user.id) throw new AppError(403, "forbidden", "This is not your board.");
+    if (row.removedAt) throw new AppError(403, "forbidden", "You are no longer in this group.");
   }
   return row;
 }
@@ -125,17 +138,24 @@ async function loadOwned(ctx: Ctx, viewer: Viewer, resolutionId: string) {
 export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, done: boolean) {
   const { resolution, board } = await loadOwned(ctx, viewer, resolutionId);
   if (board.status !== "locked") throw new AppError(409, "not_locked", "Lock the board before ticking squares.");
-  if (Boolean(resolution.completedAt) === done) return { done, newBingos: 0 };
   const now = ctx.now();
   const all = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, board.id));
   const tickedBefore = new Set(
     all.filter((r) => r.completedAt && r.position !== null).map((r) => r.position as number),
   );
-  await ctx.db.transaction(async (tx) => {
-    await tx
+  const changed = await ctx.db.transaction(async (tx) => {
+    // Conditional update: two taps at once count once, and queue one email.
+    const flipped = await tx
       .update(resolutions)
       .set({ completedAt: done ? now : null })
-      .where(eq(resolutions.id, resolutionId));
+      .where(
+        and(
+          eq(resolutions.id, resolutionId),
+          done ? isNull(resolutions.completedAt) : isNotNull(resolutions.completedAt),
+        ),
+      )
+      .returning({ id: resolutions.id });
+    if (!flipped.length) return false;
     if (done) {
       await tx.insert(events).values({
         boardId: board.id,
@@ -157,9 +177,11 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
         actorUserId: viewer.actor.id,
       });
     }
+    return true;
   });
   let newBingos = 0;
-  if (done && resolution.position !== null) {
+  if (changed && done && resolution.position !== null) {
+    tickedBefore.delete(resolution.position);
     const after = new Set(tickedBefore).add(resolution.position);
     newBingos = completedLines(after).length - completedLines(tickedBefore).length;
   }

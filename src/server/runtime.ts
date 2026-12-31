@@ -13,6 +13,8 @@ async function sendMail(mail: { to: string; subject: string; text: string; html?
   const user = process.env.SENDER_EMAIL;
   const pass = process.env.SENDER_PASSWORD;
   if (!user || !pass) {
+    // Sign-in links must never end up in production logs.
+    if (process.env.NODE_ENV === "production") throw new Error("SENDER_EMAIL / SENDER_PASSWORD are not set");
     // Local development without email set up: print the message instead.
     console.log(`[email not sent] to=${mail.to} subject=${mail.subject}\n${mail.text}`);
     return;
@@ -20,6 +22,7 @@ async function sendMail(mail: { to: string; subject: string; text: string; html?
   transport ??= nodemailer.createTransport({
     host: "smtp.gmail.com",
     port: 587,
+    requireTLS: true,
     auth: { user, pass },
   });
   await transport.sendMail({ from: `Resolution Bingo <${user}>`, ...mail });
@@ -27,7 +30,10 @@ async function sendMail(mail: { to: string; subject: string; text: string; html?
 
 export function getCtx(): Ctx {
   return {
-    db: getDb(),
+    // Lazy, so building the app does not need a database.
+    get db() {
+      return getDb();
+    },
     sendMail,
     now: () => new Date(),
     appUrl: (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, ""),
@@ -45,6 +51,13 @@ export async function requireViewer(ctx: Ctx): Promise<Viewer> {
   return viewer;
 }
 
+function hasPgCode(err: unknown, code: string): boolean {
+  for (let e = err as { code?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) {
+    if (e.code === code) return true;
+  }
+  return false;
+}
+
 /** Wrap a route handler: JSON out, AppError and validation errors mapped to status codes. */
 export function api<A extends unknown[]>(fn: (ctx: Ctx, ...args: A) => Promise<unknown>) {
   return async (...args: A): Promise<Response> => {
@@ -55,6 +68,13 @@ export function api<A extends unknown[]>(fn: (ctx: Ctx, ...args: A) => Promise<u
     } catch (err) {
       if (err instanceof AppError) {
         return Response.json({ error: err.code, message: err.message }, { status: err.status });
+      }
+      // Malformed JSON body, or an id in the URL that is not a UUID.
+      if (err instanceof SyntaxError) {
+        return Response.json({ error: "invalid", message: "Bad request." }, { status: 400 });
+      }
+      if (hasPgCode(err, "22P02")) {
+        return Response.json({ error: "not_found", message: "Not found." }, { status: 404 });
       }
       if (err && typeof err === "object" && "issues" in err) {
         return Response.json({ error: "invalid", message: "Check the form and try again." }, { status: 400 });

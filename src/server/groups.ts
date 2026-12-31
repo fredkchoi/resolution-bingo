@@ -52,16 +52,18 @@ export async function createGroup(
   }
   const result = await ctx.db.transaction(async (tx) => {
     const t = { ...ctx, db: tx as unknown as Ctx["db"] };
+    // Claim the link first, atomically, so it can only ever make one group.
     const [link] = await tx
-      .select()
-      .from(groupCreateLinks)
+      .update(groupCreateLinks)
+      .set({ usedAt: ctx.now() })
       .where(
         and(
           eq(groupCreateLinks.tokenHash, hashToken(input.token)),
           isNull(groupCreateLinks.usedAt),
           gt(groupCreateLinks.expiresAt, ctx.now()),
         ),
-      );
+      )
+      .returning();
     if (!link) throw new AppError(403, "bad_link", "This link has been used or has expired.");
     const user = await findOrCreateUser(t, input.admin);
     const [group] = await tx
@@ -75,7 +77,7 @@ export async function createGroup(
       .returning();
     await tx
       .update(groupCreateLinks)
-      .set({ usedAt: ctx.now(), usedByGroupId: group.id })
+      .set({ usedByGroupId: group.id })
       .where(eq(groupCreateLinks.id, link.id));
     return { group, season, user };
   });
@@ -88,14 +90,18 @@ export async function joinGroup(ctx: Ctx, input: { inviteCode: string; person: P
   const [group] = await ctx.db.select().from(groups).where(eq(groups.inviteCode, input.inviteCode));
   if (!group) throw new AppError(404, "bad_invite", "This invite link is not valid.");
   const user = await findOrCreateUser(ctx, input.person);
+  const [existing] = await ctx.db
+    .select()
+    .from(memberships)
+    .where(and(eq(memberships.groupId, group.id), eq(memberships.userId, user.id)));
+  // Someone the admin removed can't let themselves back in with the old link.
+  if (existing?.removedAt) {
+    throw new AppError(403, "removed", "You were removed from this group. Ask the group admin to add you back.");
+  }
   await ctx.db
     .insert(memberships)
     .values({ groupId: group.id, userId: user.id })
-    // Rejoining after being removed reactivates the old membership.
-    .onConflictDoUpdate({
-      target: [memberships.groupId, memberships.userId],
-      set: { removedAt: null },
-    });
+    .onConflictDoNothing();
   await sendSignInEmail(ctx, user);
   return { group, user };
 }
@@ -151,7 +157,13 @@ export async function extendDeadlineFor(
   const [m] = await ctx.db
     .select()
     .from(memberships)
-    .where(and(eq(memberships.id, membershipId), eq(memberships.groupId, groupId)));
+    .where(
+      and(
+        eq(memberships.id, membershipId),
+        eq(memberships.groupId, groupId),
+        isNull(memberships.removedAt),
+      ),
+    );
   if (!m) throw new AppError(404, "not_found", "That person is not in this group.");
   await ctx.db
     .insert(boards)
@@ -180,13 +192,38 @@ export async function openSeason(
   return season;
 }
 
+async function loadMember(ctx: Ctx, groupId: string, membershipId: string) {
+  const [m] = await ctx.db
+    .select()
+    .from(memberships)
+    .where(and(eq(memberships.id, membershipId), eq(memberships.groupId, groupId)));
+  if (!m) throw new AppError(404, "not_found", "That person is not in this group.");
+  return m;
+}
+
+/** Soft removal: the person loses access, but their boards from past years are kept. */
 export async function removeMember(ctx: Ctx, viewer: Viewer, groupId: string, membershipId: string) {
   await requireGroupAdmin(ctx, viewer, groupId);
-  // Soft removal: the person loses access, but their boards from past years are kept.
-  await ctx.db
-    .update(memberships)
-    .set({ removedAt: ctx.now() })
-    .where(and(eq(memberships.id, membershipId), eq(memberships.groupId, groupId)));
+  const m = await loadMember(ctx, groupId, membershipId);
+  if (m.role === "admin") {
+    throw new AppError(409, "is_admin", "A group admin can't be removed.");
+  }
+  await ctx.db.update(memberships).set({ removedAt: ctx.now() }).where(eq(memberships.id, m.id));
+}
+
+/** Group admin: bring back someone who was removed. */
+export async function restoreMember(ctx: Ctx, viewer: Viewer, groupId: string, membershipId: string) {
+  await requireGroupAdmin(ctx, viewer, groupId);
+  const m = await loadMember(ctx, groupId, membershipId);
+  await ctx.db.update(memberships).set({ removedAt: null }).where(eq(memberships.id, m.id));
+}
+
+/** Group admin: replace the invite link, so the old one stops working. */
+export async function rotateInviteCode(ctx: Ctx, viewer: Viewer, groupId: string): Promise<string> {
+  await requireGroupAdmin(ctx, viewer, groupId);
+  const inviteCode = newToken(12);
+  await ctx.db.update(groups).set({ inviteCode }).where(eq(groups.id, groupId));
+  return inviteCode;
 }
 
 export async function listMyGroups(ctx: Ctx, viewer: Viewer) {

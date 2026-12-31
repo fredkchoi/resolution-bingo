@@ -39,7 +39,13 @@ export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
       .values({ email, name: email.split("@")[0], isSiteAdmin: true })
       .returning();
   }
-  if (user) await sendSignInEmail(ctx, user);
+  if (!user) return;
+  try {
+    await sendSignInEmail(ctx, user);
+  } catch (err) {
+    // Never let a mail failure show up as an error only for real accounts.
+    console.error("sign-in email failed", err);
+  }
 }
 
 /** Exchange a sign-in link token for a session token (to be set as a cookie). */
@@ -84,8 +90,10 @@ export async function getViewer(ctx: Ctx, sessionToken: string | undefined): Pro
     .from(sessions)
     .where(and(eq(sessions.tokenHash, hashToken(sessionToken)), gt(sessions.expiresAt, ctx.now())));
   if (!session) return null;
-  const [actor] = await ctx.db.select().from(users).where(eq(users.id, session.userId));
-  if (!actor) return null;
+  const [row] = await ctx.db.select().from(users).where(eq(users.id, session.userId));
+  if (!row) return null;
+  // Site admin follows the current config, not what was true at sign-in.
+  const actor = { ...row, isSiteAdmin: ctx.siteAdminEmails.includes(row.email) };
   let user = actor;
   if (session.actingAsUserId && actor.isSiteAdmin) {
     const [target] = await ctx.db.select().from(users).where(eq(users.id, session.actingAsUserId));

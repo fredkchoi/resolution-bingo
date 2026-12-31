@@ -7,7 +7,7 @@ type P = { params: Promise<{ groupId: string }> };
 /** Group admin: change the deadline for everyone, or extend it for one member. */
 export const PATCH = api(async (ctx, req: Request, { params }: P) => {
   const b = z
-    .object({ deadline: z.coerce.date(), membershipId: z.uuid().optional() })
+    .object({ deadline: z.iso.datetime({ offset: true }).pipe(z.coerce.date()), membershipId: z.uuid().optional() })
     .parse(await req.json());
   const viewer = await requireViewer(ctx);
   const { groupId } = await params;
@@ -18,7 +18,7 @@ export const PATCH = api(async (ctx, req: Request, { params }: P) => {
 /** Group admin: open the next year. */
 export const POST = api(async (ctx, req: Request, { params }: P) => {
   const b = z
-    .object({ year: z.number().int().min(2026).max(2100), deadline: z.coerce.date() })
+    .object({ year: z.number().int().min(2026).max(2100), deadline: z.iso.datetime({ offset: true }).pipe(z.coerce.date()) })
     .parse(await req.json());
   return openSeason(ctx, await requireViewer(ctx), (await params).groupId, b.year, b.deadline);
 });

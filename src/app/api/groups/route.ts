@@ -8,7 +8,7 @@ const body = z.object({
   name: z.string().min(1).max(80),
   email: z.email(),
   year: z.number().int().min(2026).max(2100),
-  deadline: z.coerce.date(),
+  deadline: z.iso.datetime({ offset: true }).pipe(z.coerce.date()),
 });
 
 /** Create a group from a site-admin link. No session needed; a sign-in link is emailed. */

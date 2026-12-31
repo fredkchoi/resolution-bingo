@@ -11,6 +11,9 @@ import {
   listMyGroups,
   openSeason,
   removeMember,
+  restoreMember,
+  rotateInviteCode,
+  setDeadline,
 } from "./groups";
 import { testCtx } from "./testing";
 
@@ -89,16 +92,51 @@ describe("groups", () => {
     expect(other.outbox).toHaveLength(0);
   });
 
-  it("removing a member cuts access but they can be invited back", async () => {
+  it("a removed member is locked out until the admin restores them", async () => {
     const { fred, anthea, group } = await setup();
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    const { resolutions } = await lockBoard(t.ctx, anthea, group.id);
     const view = await getGroupView(t.ctx, fred, group.id);
     const m = view.members.find((x) => x.name === "Anthea")!;
+    const me = view.members.find((x) => x.role === "admin")!;
+    await expect(removeMember(t.ctx, fred, group.id, me.membershipId)).rejects.toThrow("can't be removed");
     await removeMember(t.ctx, fred, group.id, m.membershipId);
+
     await expect(getGroupView(t.ctx, anthea, group.id)).rejects.toThrow("not in this group");
     expect(await listMyGroups(t.ctx, anthea)).toHaveLength(0);
-    expect((await getGroupView(t.ctx, fred, group.id)).members).toHaveLength(1);
-    await joinGroup(t.ctx, { inviteCode: view.group.inviteCode!, person: { name: "Anthea", email: "anthea@example.com" } });
-    expect((await getGroupView(t.ctx, anthea, group.id)).members).toHaveLength(2);
+    await expect(setDone(t.ctx, anthea, resolutions[0].id, true)).rejects.toThrow("no longer in this group");
+    await expect(editText(t.ctx, anthea, resolutions[0].id, "x")).rejects.toThrow("no longer in this group");
+    // The old invite link does not let her back in.
+    await expect(
+      joinGroup(t.ctx, { inviteCode: view.group.inviteCode!, person: { name: "Anthea", email: "anthea@example.com" } }),
+    ).rejects.toThrow("removed from this group");
+    await expect(restoreMember(t.ctx, anthea, group.id, m.membershipId)).rejects.toThrow("Group admin only");
+
+    await restoreMember(t.ctx, fred, group.id, m.membershipId);
+    const back = await getGroupView(t.ctx, anthea, group.id);
+    expect(back.members).toHaveLength(2);
+    // Her board survived the removal.
+    expect(back.members.find((x) => x.name === "Anthea")!.board!.squares).toHaveLength(24);
+  });
+
+  it("rotating the invite link kills the old one", async () => {
+    const { fred, anthea, group } = await setup();
+    const old = (await getGroupView(t.ctx, fred, group.id)).group.inviteCode!;
+    await expect(rotateInviteCode(t.ctx, anthea, group.id)).rejects.toThrow("Group admin only");
+    const fresh = await rotateInviteCode(t.ctx, fred, group.id);
+    await expect(joinGroup(t.ctx, { inviteCode: old, person: { name: "Mom", email: "mom@example.com" } })).rejects.toThrow("not valid");
+    await joinGroup(t.ctx, { inviteCode: fresh, person: { name: "Mom", email: "mom@example.com" } });
+  });
+
+  it("drops site admin rights as soon as the config changes", async () => {
+    const { fred } = await setup();
+    const token = t.lastToken("fred@example.com")!;
+    const session = await signInWithToken(t.ctx, token);
+    t.ctx.siteAdminEmails = [];
+    const now = (await getViewer(t.ctx, session))!;
+    expect(now.actor.isSiteAdmin).toBe(false);
+    await expect(createGroupLink(t.ctx, now)).rejects.toThrow("Site admin only");
+    expect(fred.actor.isSiteAdmin).toBe(true);
   });
 
   it("allows one season per group per year", async () => {
@@ -146,7 +184,9 @@ describe("boards", () => {
     await expect(
       extendDeadlineFor(t.ctx, anthea, group.id, m.membershipId, new Date("2027-01-15T00:00:00Z")),
     ).rejects.toThrow("Group admin only");
-    await extendDeadlineFor(t.ctx, fred, group.id, m.membershipId, new Date("2027-01-15T00:00:00Z"));
+    // An earlier personal date never shortens a later group deadline.
+    await extendDeadlineFor(t.ctx, fred, group.id, m.membershipId, new Date("2027-01-05T00:00:00Z"));
+    await setDeadline(t.ctx, fred, group.id, new Date("2027-01-20T00:00:00Z"));
     expect((await lockBoard(t.ctx, anthea, group.id)).board.status).toBe("locked");
   });
 
