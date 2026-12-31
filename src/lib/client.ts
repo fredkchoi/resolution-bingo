@@ -136,6 +136,10 @@ export type MyBoard = {
   resolutions: Square[];
 };
 
+export type OtherBoards = {
+  boards: { groupId: string; name: string; items: { text: string; difficulty: Square["difficulty"]; done: boolean }[] }[];
+};
+
 /** YYYY-MM-DD in the viewer's own time zone, for date inputs. */
 export const localDay = (iso: string) => {
   const d = new Date(iso);

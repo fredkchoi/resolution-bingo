@@ -1,9 +1,10 @@
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
-import { boards, events, memberships, resolutions } from "@/db/schema";
+import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { boards, events, groups, memberships, resolutions, seasons } from "@/db/schema";
 import { assignPositions, completedLines, PER_DIFFICULTY, type Difficulty } from "@/lib/shuffle";
 import type { Viewer } from "./auth";
 import { AppError, type Ctx } from "./context";
 import { ICONS } from "@/lib/icons";
+import { sameKey } from "@/lib/words";
 import { currentSeason, getMembership } from "./groups";
 import { fallbackLabel } from "./labels";
 import { TICK_EMAIL_DELAY } from "./tokens";
@@ -34,6 +35,27 @@ export async function getMyBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
     .where(and(eq(boards.seasonId, season.id), eq(boards.membershipId, m.id)));
   const items = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, board.id));
   return { board, season, resolutions: items };
+}
+
+/** The viewer's own resolutions on their other groups' boards for the same year. */
+export async function myOtherBoards(ctx: Ctx, viewer: Viewer, groupId: string) {
+  await requireMembership(ctx, viewer, groupId);
+  const season = await currentSeason(ctx, groupId);
+  const rows = await ctx.db
+    .select({ groupId: groups.id, name: groups.name, text: resolutions.text, difficulty: resolutions.difficulty, completedAt: resolutions.completedAt })
+    .from(resolutions)
+    .innerJoin(boards, eq(boards.id, resolutions.boardId))
+    .innerJoin(seasons, eq(seasons.id, boards.seasonId))
+    .innerJoin(groups, eq(groups.id, seasons.groupId))
+    .innerJoin(memberships, eq(memberships.id, boards.membershipId))
+    .where(and(eq(memberships.userId, viewer.user.id), isNull(memberships.removedAt), eq(seasons.year, season.year), ne(groups.id, groupId)))
+    .orderBy(groups.name, groups.id, resolutions.difficulty, resolutions.createdAt, resolutions.id);
+  const out: { groupId: string; name: string; items: { text: string; difficulty: Difficulty; done: boolean }[] }[] = [];
+  for (const r of rows) {
+    if (out.at(-1)?.groupId !== r.groupId) out.push({ groupId: r.groupId, name: r.name, items: [] });
+    out.at(-1)!.items.push({ text: r.text, difficulty: r.difficulty, done: Boolean(r.completedAt) });
+  }
+  return out;
 }
 
 /** Replace the draft's resolutions and theme. Partial lists are fine; the draft autosaves. */
@@ -158,55 +180,69 @@ async function loadOwned(ctx: Ctx, viewer: Viewer, resolutionId: string) {
   return row;
 }
 
+/** The same resolution, word for word, on this person's other locked boards for the same year. */
+async function sameElsewhere(ctx: Ctx, board: typeof boards.$inferSelect, ownerId: string, text: string) {
+  const [season] = await ctx.db.select({ year: seasons.year }).from(seasons).where(eq(seasons.id, board.seasonId));
+  const rows = await ctx.db
+    .select({ id: resolutions.id, boardId: resolutions.boardId, text: resolutions.text, group: groups.name })
+    .from(resolutions)
+    .innerJoin(boards, eq(boards.id, resolutions.boardId))
+    .innerJoin(seasons, eq(seasons.id, boards.seasonId))
+    .innerJoin(groups, eq(groups.id, seasons.groupId))
+    .innerJoin(memberships, eq(memberships.id, boards.membershipId))
+    .where(and(eq(memberships.userId, ownerId), isNull(memberships.removedAt), eq(seasons.year, season.year), eq(boards.status, "locked"), ne(boards.id, board.id)))
+    .orderBy(groups.name);
+  return rows.filter((r) => sameKey(r.text) === sameKey(text));
+}
+
 /**
  * Tick or untick a square. A tick queues a group email for 10 minutes later;
  * unticking inside that window cancels it. Returns how many bingos the tick completed, and
  * whether it finished the whole card (asked afterwards, so ticks from two devices count together).
+ * The same resolution on the person's other boards goes along; `also` names those groups.
  */
 export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, done: boolean) {
-  const { resolution, board } = await loadOwned(ctx, viewer, resolutionId);
+  const { resolution, board, ownerId } = await loadOwned(ctx, viewer, resolutionId);
   if (board.status !== "locked") throw new AppError(409, "not_locked", "Lock the board before ticking squares.");
   const now = ctx.now();
   const all = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, board.id));
   const tickedBefore = new Set(
     all.filter((r) => r.completedAt && r.position !== null).map((r) => r.position as number),
   );
-  const changed = await ctx.db.transaction(async (tx) => {
+  const twins = await sameElsewhere(ctx, board, ownerId, resolution.text);
+  const flipped = await ctx.db.transaction(async (tx) => {
+    // Always locked in the same order, so ticks on two boards at once can't block each other.
+    const ids = [resolutionId, ...twins.map((t) => t.id)].sort();
+    await tx.select({ id: resolutions.id }).from(resolutions).where(inArray(resolutions.id, ids)).orderBy(resolutions.id).for("update");
     // Conditional update: two taps at once count once, and queue one email.
-    const flipped = await tx
-      .update(resolutions)
-      .set({ completedAt: done ? now : null })
-      .where(
-        and(
-          eq(resolutions.id, resolutionId),
-          done ? isNull(resolutions.completedAt) : isNotNull(resolutions.completedAt),
-        ),
-      )
-      .returning({ id: resolutions.id });
-    if (!flipped.length) return false;
-    if (done) {
-      await tx.insert(events).values({
-        boardId: board.id,
-        resolutionId,
-        type: "tick",
-        actorUserId: viewer.actor.id,
-        emailStatus: "pending",
-        emailDueAt: new Date(now.getTime() + TICK_EMAIL_DELAY),
-      });
-    } else {
+    const flip = (which: string[]) =>
+      tx
+        .update(resolutions)
+        .set({ completedAt: done ? now : null })
+        .where(and(inArray(resolutions.id, which), done ? isNull(resolutions.completedAt) : isNotNull(resolutions.completedAt)))
+        .returning({ id: resolutions.id, boardId: resolutions.boardId });
+    const rows = await flip([resolutionId]);
+    if (!rows.length) return [];
+    if (twins.length) rows.push(...(await flip(twins.map((t) => t.id))));
+    if (!done) {
       await tx
         .update(events)
         .set({ emailStatus: "cancelled" })
-        .where(and(eq(events.resolutionId, resolutionId), eq(events.emailStatus, "pending")));
-      await tx.insert(events).values({
-        boardId: board.id,
-        resolutionId,
-        type: "untick",
-        actorUserId: viewer.actor.id,
-      });
+        .where(and(inArray(events.resolutionId, rows.map((r) => r.id)), eq(events.emailStatus, "pending")));
     }
-    return true;
+    await tx.insert(events).values(
+      rows.map((r) => ({
+        boardId: r.boardId,
+        resolutionId: r.id,
+        type: done ? ("tick" as const) : ("untick" as const),
+        actorUserId: viewer.actor.id,
+        ...(done ? { emailStatus: "pending" as const, emailDueAt: new Date(now.getTime() + TICK_EMAIL_DELAY) } : {}),
+      })),
+    );
+    return rows.map((r) => r.id);
   });
+  const changed = flipped.length > 0;
+  const also = [...new Set(twins.filter((t) => flipped.includes(t.id)).map((t) => t.group))];
   let newBingos = 0;
   if (changed && done && resolution.position !== null) {
     tickedBefore.delete(resolution.position);
@@ -222,7 +258,7 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
       .limit(1);
     full = left.length === 0;
   }
-  return { done, newBingos, full };
+  return { done, newBingos, full, also };
 }
 
 /** Fix wording. Allowed after lock; position and difficulty never change here. */

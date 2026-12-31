@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { api, fmtDue, type MyBoard } from "@/lib/client";
+import { api, fmtDue, useApi, type MyBoard, type OtherBoards } from "@/lib/client";
 import { THEME_COLORS } from "@/lib/themes";
+import { AddFromOthers } from "./AddFromOthers";
 
 type Diff = "easy" | "medium" | "hard";
 const DIFFS: Diff[] = ["easy", "medium", "hard"];
@@ -103,6 +104,29 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
 
+  const others = useApi<OtherBoards>(`${url}/others`).data?.boards ?? [];
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<number | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const closeAdding = () => {
+    setAdding(false);
+    addButton.current?.focus();
+  };
+  /** Fill empty lines only; anything already written stays where it is. */
+  const add = (items: { text: string; difficulty: Diff }[]) => {
+    touch();
+    setTexts((t) => {
+      const next = { ...t };
+      for (const d of DIFFS) {
+        const queue = items.filter((i) => i.difficulty === d).map((i) => i.text);
+        next[d] = t[d].map((v) => (v.trim() ? v : (queue.shift() ?? v)));
+      }
+      return next;
+    });
+    setAdded(items.length);
+    closeAdding();
+  };
+
   const count = (d: Diff) => texts[d].filter((t) => t.trim()).length;
   const total = DIFFS.reduce((n, d) => n + count(d), 0);
   const { deadlineOverride } = initial.board;
@@ -137,6 +161,15 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
       <p className="note">
         {late ? "The deadline has passed. Ask your group admin for more time." : `${deadline ? `Due ${fmtDue(deadline)}. ` : ""}Saved as you type, so you can come back. Your game starts when you lock your board.`}
       </p>
+      {others.length > 0 && (
+        <>
+          <button ref={addButton} className="btn" onClick={() => setAdding(true)}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg>
+            Add from my other {others.length === 1 ? "board" : "boards"}
+          </button>
+          {added !== null && <p className="note" role="status">Added {added}. Change anything you like before you lock.</p>}
+        </>
+      )}
       <div className="tabs" role="group" aria-label="Difficulty">
         {DIFFS.map((d) => (
           <button key={d} aria-pressed={tab === d} className={count(d) === 8 ? "full" : ""} onClick={() => setTab(d)}>
@@ -196,6 +229,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
       <p className="muted" style={{ textAlign: "center", fontSize: "0.875rem" }} aria-live="polite">
         {saved === "saving" || saved === "unsaved" ? "Saving…" : saved === "error" ? "Couldn't save. Check your connection." : "All changes saved."}
       </p>
+      {adding && <AddFromOthers boards={others} texts={texts} onAdd={add} onClose={closeAdding} />}
     </main>
   );
 }

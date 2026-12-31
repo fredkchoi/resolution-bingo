@@ -105,7 +105,7 @@ export function Board({
     mark(sq.id, true);
     setErr(null);
     try {
-      const r = await api<{ newBingos: number; full: boolean }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
+      const r = await api<{ newBingos: number; full: boolean; also: string[] }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
       setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, completedAt: value ? new Date().toISOString() : null } : s)));
       setOpen((o) => (o?.id === sq.id ? null : o));
       if (r.full) {
@@ -113,11 +113,14 @@ export function Board({
         setSquares((all) => all.map((s) => (s.completedAt ? s : { ...s, completedAt: new Date().toISOString() })));
         setParty(null);
         setFinale(true);
-      } else if (value) {
-        setParty({ n: r.newBingos > 0 ? 2 : 1, text: r.newBingos > 0 ? bingoMessage(r.newBingos) : "Ticked off. Nice work." });
+      } else if (value || r.also.length) {
+        // The same resolution in another group goes along; say so, since that board isn't on screen.
+        const also = r.also.length ? ` Also ${value ? "ticked" : "unticked"} in ${r.also.join(" and ")}.` : "";
+        const text = !value ? "Not done yet." : r.newBingos > 0 ? bingoMessage(r.newBingos) : "Ticked off. Nice work.";
+        setParty({ n: !value ? 0 : r.newBingos > 0 ? 2 : 1, text: text + also });
         setPartyId((n) => n + 1);
         clearTimeout(timer.current);
-        timer.current = setTimeout(() => setParty(null), 2600);
+        timer.current = setTimeout(() => setParty(null), r.also.length ? 4500 : 2600);
       }
     } catch (e) {
       fail(sq, e);
@@ -303,7 +306,7 @@ export function Board({
       {party && (
         <>
           <div className="toast" role="status">{party.text}</div>
-          <Confetti key={partyId} burst={party.n} />
+          {party.n > 0 && <Confetti key={partyId} burst={party.n} />}
         </>
       )}
     </div>

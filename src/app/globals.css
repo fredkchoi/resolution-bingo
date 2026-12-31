@@ -221,6 +221,16 @@ html[data-large="true"] .tile .label { font-size: clamp(10px, 18cqi, 0.8125rem);
 @keyframes scribble { from { stroke-dashoffset: 40; } 70%, 100% { stroke-dashoffset: 0; } }
 @keyframes pencil { 0% { transform: translate(-9px, 1px); } 17% { transform: translate(-5px, -2px); } 35% { transform: translate(-1px, 1px); } 52% { transform: translate(3px, -2px); } 70%, 90% { transform: translate(7px, 0); } 100% { transform: translate(-9px, 1px); } }
 
+/* picking resolutions from another board */
+.picker { padding-top: 1.25rem; padding-bottom: 0; }
+.picker:focus { outline: none; }
+.pick { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.625rem 0; border-top: 1px solid var(--line); font-weight: 600; line-height: 1.3; cursor: pointer; overflow-wrap: anywhere; }
+.pick .check { flex-shrink: 0; margin: 0; }
+.pick small { display: block; font-size: 0.875rem; font-weight: 400; color: var(--muted); margin-top: 0.125rem; }
+.pick:has(:disabled) { cursor: default; color: var(--muted); }
+.picker-foot { position: sticky; bottom: 0; background: #fff; padding: 0.75rem 0 calc(1.25rem + env(safe-area-inset-bottom)); }
+.picker-foot .btn { width: 100%; }
+
 /* the whole card done */
 .finale { align-items: center; text-align: center; padding-top: 2rem; }
 .finale h2 { font-size: 2.5rem; }

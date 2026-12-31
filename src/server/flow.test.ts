@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { events } from "@/db/schema";
 import { getViewer, requestSignIn, signInWithToken, signOutEverywhere, type Viewer } from "./auth";
-import { editText, getMyBoard, lockBoard, saveDraft, setDone, setTheme, type DraftItem } from "./boards";
+import { editText, getMyBoard, lockBoard, myOtherBoards, saveDraft, setDone, setTheme, type DraftItem } from "./boards";
 import {
   adminOverview,
   createGroup,
@@ -308,6 +309,51 @@ describe("boards", () => {
     const mom = await signIn("mom@example.com");
     await expect(setDone(t.ctx, mom, at(0).id, true)).rejects.toThrow("not your board");
     await expect(editText(t.ctx, mom, at(0).id, "hacked")).rejects.toThrow("not your board");
+  });
+});
+
+describe("one person in two groups", () => {
+  it("offers their other boards, and ticks the same words on both", async () => {
+    const { fred, anthea, group } = await setup();
+    const runners = (await createGroupDirectly(t.ctx, fred, { groupName: "Runners", year: 2027, deadline: null, join: true })).group.id;
+    const code = (await getGroupView(t.ctx, fred, runners)).group.inviteCode!;
+    await joinGroup(t.ctx, { inviteCode: code, person: { name: "Anthea", email: "anthea@example.com" } });
+    // Drafts can be copied from too, and nobody else's resolutions ever show up.
+    await saveDraft(t.ctx, fred, group.id, { items: [{ text: "Fred's own", difficulty: "easy" }] });
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    const offered = await myOtherBoards(t.ctx, anthea, runners);
+    expect(offered).toMatchObject([{ groupId: group.id, name: "Choi family" }]);
+    expect(offered[0].items).toHaveLength(24);
+    expect(await myOtherBoards(t.ctx, anthea, group.id)).toEqual([]);
+    const other = await signIn("fred@example.com");
+    expect((await myOtherBoards(t.ctx, other, runners))[0].items.map((i) => i.text)).toEqual(["Fred's own"]);
+
+    // Same words with different capitals and spaces; one reworded; one only on the second board.
+    const theirs = full.map((i, n) => (n === 0 ? { ...i, text: `  ${i.text.toUpperCase()}` } : n === 1 ? { ...i, text: "Something else" } : i));
+    const a = (await lockBoard(t.ctx, anthea, group.id)).resolutions;
+    const find = async (g: string, text: string) => (await getMyBoard(t.ctx, anthea, g)).resolutions.find((r) => r.text.toLowerCase() === text.toLowerCase())!;
+    // Ticking while the other board is still a draft leaves it alone.
+    await saveDraft(t.ctx, anthea, runners, { items: theirs });
+    expect((await setDone(t.ctx, anthea, a.find((r) => r.text === full[2].text)!.id, true)).also).toEqual([]);
+    await lockBoard(t.ctx, anthea, runners);
+    expect((await find(runners, full[2].text)).completedAt).toBeNull(); // done before it was locked here: starts unticked
+
+    expect((await setDone(t.ctx, anthea, (await find(group.id, full[0].text)).id, true)).also).toEqual(["Runners"]);
+    expect((await find(runners, full[0].text)).completedAt).not.toBeNull();
+    expect((await setDone(t.ctx, anthea, (await find(group.id, full[1].text)).id, true)).also).toEqual([]);
+    // Undo from the other side.
+    expect((await setDone(t.ctx, anthea, (await find(runners, full[0].text)).id, false)).also).toEqual(["Choi family"]);
+    expect((await find(group.id, full[0].text)).completedAt).toBeNull();
+    // Both groups would hear about a tick, once each.
+    await setDone(t.ctx, anthea, (await find(group.id, full[5].text)).id, true);
+    await setDone(t.ctx, anthea, (await find(runners, full[5].text)).id, true);
+    const waiting = (await t.ctx.db.select().from(events)).filter((e) => e.emailStatus === "pending");
+    expect(waiting).toHaveLength(4); // full[2], full[1], and full[5] in both groups
+    // Removed from a group: that board stops following along.
+    const m = (await getGroupView(t.ctx, fred, runners)).members.find((x) => x.name === "Anthea")!;
+    await removeMember(t.ctx, fred, runners, m.membershipId);
+    expect((await setDone(t.ctx, anthea, (await find(group.id, full[6].text)).id, true)).also).toEqual([]);
+    expect(await myOtherBoards(t.ctx, anthea, group.id)).toEqual([]);
   });
 });
 
