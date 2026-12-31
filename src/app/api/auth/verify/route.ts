@@ -7,19 +7,20 @@ import { SESSION_TTL } from "@/server/tokens";
 /** Target of every emailed sign-in link: sets the session cookie and lands on the app. */
 export async function GET(req: Request) {
   const ctx = getCtx();
-  const token = new URL(req.url).searchParams.get("token") ?? "";
+  const here = new URL(req.url);
+  const token = here.searchParams.get("token") ?? "";
   try {
     const session = await signInWithToken(ctx, token);
     (await cookies()).set(SESSION_COOKIE, session, {
       httpOnly: true,
-      secure: ctx.appUrl.startsWith("https"),
+      secure: here.protocol === "https:",
       sameSite: "lax",
       path: "/",
       maxAge: SESSION_TTL / 1000,
     });
-    return Response.redirect(`${ctx.appUrl}/`, 303);
+    return Response.redirect(new URL("/", here), 303);
   } catch (err) {
-    if (err instanceof AppError) return Response.redirect(`${ctx.appUrl}/sign-in?error=${err.code}`, 303);
+    if (err instanceof AppError) return Response.redirect(new URL(`/sign-in?error=${err.code}`, here), 303);
     throw err;
   }
 }

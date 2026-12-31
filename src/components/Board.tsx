@@ -2,29 +2,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Square } from "@/lib/client";
 import { CENTER, closestLines, completedLines } from "@/lib/lines";
+import { bingoMessage, Confetti } from "./Confetti";
 import { Icon } from "./Icon";
 
 const DIFF = { easy: 1, medium: 2, hard: 3 } as const;
-
-function Confetti({ burst }: { burst: number }) {
-  const pieces = useMemo(
-    () =>
-      Array.from({ length: burst > 1 ? 90 : 36 }, (_, i) => ({
-        left: `${(i * 37 + burst * 13) % 100}%`,
-        background: ["#3f51c4", "#ffd45c", "#b4472e", "#1f7a5c", "#7a3e8c"][i % 5],
-        animationDuration: `${1.2 + ((i * 7) % 10) / 10}s`,
-        animationDelay: `${((i * 3) % 10) / 25}s`,
-      })),
-    [burst],
-  );
-  return (
-    <div className="confetti" aria-hidden="true">
-      {pieces.map((s, i) => (
-        <i key={i} style={s} />
-      ))}
-    </div>
-  );
-}
 
 /**
  * A locked board: grid or list, the "closest to bingo" hint, and the tick sheet.
@@ -48,6 +29,7 @@ export function Board({
   const [open, setOpen] = useState<Square | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [party, setParty] = useState<{ n: number; text: string } | null>(null);
+  const [partyId, setPartyId] = useState(0); // new key per celebration, so the animation restarts
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -94,7 +76,8 @@ export function Board({
       setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, completedAt: value ? new Date().toISOString() : null } : s)));
       setOpen(null);
       if (value) {
-        setParty({ n: r.newBingos > 0 ? 2 : 1, text: r.newBingos > 0 ? "Bingo! Five in a row." : "Ticked off. Nice work." });
+        setParty({ n: r.newBingos > 0 ? 2 : 1, text: r.newBingos > 0 ? bingoMessage(r.newBingos) : "Ticked off. Nice work." });
+        setPartyId((n) => n + 1);
         clearTimeout(timer.current);
         timer.current = setTimeout(() => setParty(null), 2600);
       }
@@ -263,7 +246,7 @@ export function Board({
       {party && (
         <>
           <div className="toast" role="status">{party.text}</div>
-          <Confetti burst={party.n} />
+          <Confetti key={partyId} burst={party.n} />
         </>
       )}
     </div>

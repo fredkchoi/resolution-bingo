@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Automatic reviews are off to save the free allowance.
+# To get one, comment "@coderabbitai review" on the pull request.
+reviews:
+  auto_review:
+    enabled: false

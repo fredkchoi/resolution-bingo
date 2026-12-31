@@ -29,6 +29,31 @@ async function sendMail(mail: { to: string; subject: string; text: string; html?
   await transport.sendMail({ from: `Resolution Bingo <${user}>`, ...mail });
 }
 
+/** The live site. Change this line if the address ever changes. */
+const PRODUCTION_URL = "https://resolutionbingo.vercel.app";
+
+/**
+ * The site's public address, used to build links in emails. The live site uses the address
+ * above, not a setting, because a mistyped one would send sign-in links (which carry a
+ * secret) to somebody else's site. APP_URL is for everywhere else.
+ */
+function appUrl(): string {
+  if (process.env.VERCEL_ENV === "production") return PRODUCTION_URL;
+  const explicit = process.env.APP_URL?.trim();
+  if (explicit) {
+    try {
+      // Keep only scheme and host, so a pasted path, "#signin" or trailing slash does no harm.
+      const url = new URL(explicit);
+      // "localhost:3000" parses as a URL with scheme "localhost:", whose origin is "null".
+      if (url.protocol === "https:" || url.protocol === "http:") return url.origin;
+    } catch {
+      // falls through to the message below
+    }
+    console.error("APP_URL must start with http:// or https://; ignoring it");
+  }
+  return "http://localhost:3000";
+}
+
 export function getCtx(): Ctx {
   return {
     // Lazy, so building the app does not need a database.
@@ -37,7 +62,7 @@ export function getCtx(): Ctx {
     },
     sendMail,
     now: () => new Date(),
-    appUrl: (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, ""),
+    appUrl: appUrl(),
     siteAdminEmails: (process.env.SITE_ADMIN_EMAILS ?? "")
       .split(",")
       .map((e) => e.trim().toLowerCase())

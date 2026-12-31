@@ -27,7 +27,12 @@ describe("assignPositions", () => {
       expect(used).not.toContain(CENTER);
       const layout: (Difficulty | null)[] = Array(25).fill(null);
       for (const it of items) layout[pos.get(it.id)!] = it.difficulty;
-      expect(isFair(layout)).toBe(true);
+      // Counted directly, so a bug in isFair itself can't hide here.
+      for (const line of LINES) {
+        const cells = line.map((p) => layout[p]);
+        expect(cells.filter((d) => d === "easy").length).toBeGreaterThanOrEqual(1);
+        expect(cells.filter((d) => d === "hard").length).toBeLessThanOrEqual(2);
+      }
     }
     // 23 random draws per attempt; report the average attempts needed.
     console.log("avg attempts per board:", attemptsTotal / 23 / 500);
