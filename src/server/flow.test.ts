@@ -75,6 +75,17 @@ describe("sign-in", () => {
   });
 });
 
+describe("sign-in gap", () => {
+  it("ignores a second request within seconds, even from a reloaded page", async () => {
+    await requestSignIn(t.ctx, "fred@example.com");
+    await requestSignIn(t.ctx, "fred@example.com");
+    expect(t.outbox).toHaveLength(1);
+    t.setNow(new Date("2027-01-02T12:00:30Z"));
+    await requestSignIn(t.ctx, "fred@example.com");
+    expect(t.outbox).toHaveLength(2);
+  });
+});
+
 describe("names", () => {
   it("an invite holder cannot rename an existing person", async () => {
     const { fred, group } = await setup();
@@ -100,7 +111,10 @@ describe("names", () => {
 
 describe("sign-in limits", () => {
   it("sends at most 5 link emails per person per hour", async () => {
-    for (let i = 0; i < 8; i++) await requestSignIn(t.ctx, "fred@example.com");
+    for (let i = 0; i < 8; i++) {
+      t.setNow(new Date(Date.parse("2027-01-02T12:00:00Z") + i * 30_000));
+      await requestSignIn(t.ctx, "fred@example.com");
+    }
     expect(t.outbox).toHaveLength(5);
     t.setNow(new Date("2027-01-02T13:30:00Z"));
     await requestSignIn(t.ctx, "fred@example.com");

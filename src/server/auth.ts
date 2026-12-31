@@ -2,7 +2,7 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { loginTokens, sessions, users } from "@/db/schema";
 import { AppError, normalizeEmail, type Ctx } from "./context";
 import { nameForEmail, renderEmail } from "./emailTemplate";
-import { hashToken, LOGIN_LINK_TTL, newToken, SESSION_TTL } from "./tokens";
+import { hashToken, LOGIN_LINK_TTL, newToken, SESSION_TTL, SIGN_IN_EMAIL_GAP } from "./tokens";
 
 export type User = typeof users.$inferSelect;
 
@@ -56,7 +56,7 @@ export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
   if (!user) return;
   // At most 5 link emails per person per hour, so nobody can flood an inbox or the Gmail quota.
   const recent = await ctx.db
-    .select({ id: loginTokens.id })
+    .select({ createdAt: loginTokens.createdAt })
     .from(loginTokens)
     .where(
       and(
@@ -65,6 +65,9 @@ export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
       ),
     );
   if (recent.length >= 5) return;
+  // The page's countdown can be skipped by reloading, so the gap is enforced here too.
+  const gapStart = ctx.now().getTime() - SIGN_IN_EMAIL_GAP;
+  if (recent.some((t) => t.createdAt.getTime() > gapStart)) return;
   try {
     await sendSignInEmail(ctx, user);
   } catch (err) {
