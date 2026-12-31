@@ -30,10 +30,13 @@ async function sendMail(mail: { to: string; subject: string; text: string; html?
 }
 
 /**
- * The site's public address, used to build links in emails. APP_URL wins when set;
- * otherwise Vercel's own record of the production domain, so it can't be mistyped.
+ * The site's public address, used to build links in emails. On Vercel production this is
+ * Vercel's own record of the domain, so a mistyped APP_URL can't send sign-in links (which
+ * carry a secret) to somebody else's site. APP_URL is for everywhere else.
  */
 function appUrl(): string {
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  if (process.env.VERCEL_ENV === "production" && vercel) return `https://${vercel}`;
   const explicit = process.env.APP_URL?.trim();
   if (explicit) {
     try {
@@ -43,8 +46,7 @@ function appUrl(): string {
       console.error("APP_URL is not a valid URL; ignoring it");
     }
   }
-  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  return vercel ? `https://${vercel}` : "http://localhost:3000";
+  return "http://localhost:3000";
 }
 
 export function getCtx(): Ctx {

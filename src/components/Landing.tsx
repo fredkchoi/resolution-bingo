@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { CENTER, completedLines } from "@/lib/lines";
-import { Confetti } from "./Confetti";
+import { bingoMessage, Confetti } from "./Confetti";
 import { Icon } from "./Icon";
 
 const SAMPLE: [string, string][] = [
@@ -49,17 +49,18 @@ export function Landing() {
   const [done, setDone] = useState([0, 6, 7, 16, 18, 21]);
   const ticked = new Set(done);
   const bingos = completedLines(ticked).length;
-  const [party, setParty] = useState(false);
+  const [party, setParty] = useState(0); // lines completed by the last tap
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   // Tapping a square that completes a new line gets the same celebration as the real board.
   const toggle = (i: number) => {
     const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i];
     setDone(next);
-    if (completedLines(new Set(next)).length > bingos) {
-      setParty(true);
+    const gained = completedLines(new Set(next)).length - bingos;
+    if (gained > 0) {
+      setParty(gained);
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => setParty(false), 2600);
+      timer.current = setTimeout(() => setParty(0), 2600);
     }
   };
   return (
@@ -113,9 +114,9 @@ export function Landing() {
           <div className="grow" style={{ flexBasis: "18rem" }}><SignInBox /></div>
         </section>
       </main>
-      {party && (
+      {party > 0 && (
         <>
-          <div className="toast" role="status">Bingo! Five in a row.</div>
+          <div className="toast" role="status">{bingoMessage(party)}</div>
           <Confetti burst={2} />
         </>
       )}

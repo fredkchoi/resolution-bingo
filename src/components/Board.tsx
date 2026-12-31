@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Square } from "@/lib/client";
 import { CENTER, closestLines, completedLines } from "@/lib/lines";
-import { Confetti } from "./Confetti";
+import { bingoMessage, Confetti } from "./Confetti";
 import { Icon } from "./Icon";
 
 const DIFF = { easy: 1, medium: 2, hard: 3 } as const;
@@ -75,7 +75,7 @@ export function Board({
       setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, completedAt: value ? new Date().toISOString() : null } : s)));
       setOpen(null);
       if (value) {
-        setParty({ n: r.newBingos > 0 ? 2 : 1, text: r.newBingos > 0 ? "Bingo! Five in a row." : "Ticked off. Nice work." });
+        setParty({ n: r.newBingos > 0 ? 2 : 1, text: r.newBingos > 0 ? bingoMessage(r.newBingos) : "Ticked off. Nice work." });
         clearTimeout(timer.current);
         timer.current = setTimeout(() => setParty(null), 2600);
       }
