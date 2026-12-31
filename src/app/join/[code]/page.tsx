@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { use, useState } from "react";
+import { BusyButton } from "@/components/BusyButton";
 import { api, useApi } from "@/lib/client";
 
 export default function Page({ params }: { params: Promise<{ code: string }> }) {
@@ -46,7 +47,7 @@ export default function Page({ params }: { params: Promise<{ code: string }> }) 
             {err && <p className="error" role="alert">{err}</p>}
             <label className="field">Your name<input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" /></label>
             <label className="field">Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
-            <button className="btn primary big" disabled={busy}>Join and email me a sign-in link</button>
+            <BusyButton busy={busy} busyLabel="Joining…">Join and email me a sign-in link</BusyButton>
           </form>
         )}
       </main>

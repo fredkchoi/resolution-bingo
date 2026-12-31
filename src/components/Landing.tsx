@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { CENTER, completedLines } from "@/lib/lines";
+import { BusyButton } from "./BusyButton";
 import { bingoMessage, Confetti } from "./Confetti";
 import { Icon } from "./Icon";
 
@@ -13,33 +14,73 @@ const SAMPLE: [string, string][] = [
   ["Tidy weekly", "sparkle"], ["Lift weights", "dumbbell"], ["Wear sunscreen", "drop"], ["Plan my weeks", "calendar"], ["Buy a suit", "hanger"],
 ];
 
+const RESEND_WAIT = 30; // seconds
+
 export function SignInBox({ initialError }: { initialError?: string }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [err, setErr] = useState<string | null>(initialError ?? null);
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setState("sending");
+  const [wait, setWait] = useState(0);
+  const [resent, setResent] = useState(false);
+  const sentRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+  useEffect(() => {
+    if (state === "sent") sentRef.current?.focus();
+  }, [state]);
+
+  async function send() {
     setErr(null);
     try {
       await api("/api/auth/request", { body: { email } });
-      setState("sent");
+      setWait(RESEND_WAIT);
+      return true;
     } catch (e) {
       setErr((e as Error).message);
-      setState("idle");
+      return false;
     }
   }
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setState("sending");
+    setResent(false);
+    setState((await send()) ? "sent" : "idle");
+  }
+
   if (state === "sent") {
-    return <p className="note" role="status">If that email is part of a group, a sign-in link is on its way. Check your inbox.</p>;
+    return (
+      <div className="stack sent">
+        <span className="envelope" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 6h18v12H3zM3 7l9 7 9-7" />
+          </svg>
+        </span>
+        <h2 ref={sentRef} tabIndex={-1} style={{ fontSize: "1.625rem" }}>Check your inbox</h2>
+        <p style={{ lineHeight: 1.45, color: "var(--soft)" }}>
+          If <strong style={{ color: "var(--ink)", overflowWrap: "anywhere" }}>{email}</strong> is in a group, your sign-in link will arrive in a minute or so. If you don&rsquo;t see it, look in spam.
+        </p>
+        {err && <p className="error" role="alert">{err}</p>}
+        <div className="row wrap" style={{ gap: "0.25rem 1rem" }}>
+          <button className="btn" disabled={wait > 0} onClick={async () => setResent(await send())}>
+            {wait > 0 ? `Send again in ${wait}s` : "Send again"}
+          </button>
+          <button className="btn text" onClick={() => (setState("idle"), setErr(null))}>Use a different email</button>
+        </div>
+        <span className="muted" role="status">{resent ? "Sent again." : ""}</span>
+      </div>
+    );
   }
   return (
     <form className="stack" onSubmit={submit}>
       {err && <p className="error" role="alert">{err}</p>}
       <label className="field">
         Email
-        <input type="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+        <input type="email" required placeholder="you@example.com" value={email} readOnly={state === "sending"} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
       </label>
-      <button className="btn primary big" disabled={state === "sending"}>Email me a sign-in link</button>
+      <BusyButton busy={state === "sending"} busyLabel="Sending your link…">Email me a sign-in link</BusyButton>
     </form>
   );
 }
