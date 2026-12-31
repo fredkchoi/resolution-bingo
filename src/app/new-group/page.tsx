@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { BusyButton } from "@/components/BusyButton";
 import { api, useQueryParam } from "@/lib/client";
 
 /** Opened from a one-time link made by the site admin. */
@@ -47,7 +48,7 @@ export default function Page() {
             <label className="field">Email<input type="email" required value={f.email} onChange={set("email")} /></label>
             <label className="field">Year<input type="number" required min={2026} max={2100} value={f.year} onChange={set("year")} /></label>
             <label className="field">Resolutions due by<input type="date" required value={f.deadline} onChange={set("deadline")} /></label>
-            <button className="btn primary big" disabled={busy || !token}>Create group</button>
+            <BusyButton busy={busy} busyLabel="Creating your group…" disabled={!token}>Create group</BusyButton>
           </form>
         )}
       </main>
