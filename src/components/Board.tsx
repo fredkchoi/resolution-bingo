@@ -264,7 +264,13 @@ export function Board({
           </div>
         </div>
       )}
-      {finale && <FullCard onClose={() => (setFinale(false), openerRef.current?.focus())} />}
+      {finale && (
+        <FullCard
+          text="You did all 24 resolutions, and every single line is a bingo."
+          button="See my finished board"
+          onClose={() => (setFinale(false), openerRef.current?.focus())}
+        />
+      )}
       {party && (
         <>
           <div className="toast" role="status">{party.text}</div>

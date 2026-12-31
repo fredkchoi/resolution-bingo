@@ -4,8 +4,11 @@ import { CENTER } from "@/lib/lines";
 import { Confetti } from "./Confetti";
 import { Icon } from "./Icon";
 
-/** The once-a-year moment: every square ticked. Stays until it's closed, unlike the bingo toast. */
-export function FullCard({ onClose }: { onClose: () => void }) {
+/**
+ * The once-a-year moment: every square ticked. Stays until it's closed, unlike the bingo toast.
+ * `onButton` is for a button that does more than close.
+ */
+export function FullCard({ text, button: label, onClose, onButton = onClose }: { text: string; button: string; onClose: () => void; onButton?: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const close = useRef(onClose);
   useEffect(() => {
@@ -30,8 +33,8 @@ export function FullCard({ onClose }: { onClose: () => void }) {
             ))}
           </div>
           <h2 id="finale-title">Full card!</h2>
-          <p id="finale-text">You did all 24 resolutions, and every single line is a bingo.</p>
-          <button ref={button} className="btn primary big" onClick={onClose}>See my finished board</button>
+          <p id="finale-text">{text}</p>
+          <button ref={button} className="btn primary big" onClick={onButton}>{label}</button>
         </div>
       </div>
       <Confetti burst={3} />

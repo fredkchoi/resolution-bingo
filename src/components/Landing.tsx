@@ -4,8 +4,11 @@ import { api } from "@/lib/client";
 import { CENTER, completedLines } from "@/lib/lines";
 import { BusyButton } from "./BusyButton";
 import { bingoMessage, Confetti } from "./Confetti";
+import { FullCard } from "./FullCard";
 import { Icon } from "./Icon";
 
+/** Squares already ticked on the sample card. */
+const SAMPLE_DONE = [0, 6, 7, 16, 18, 21];
 const SAMPLE: [string, string][] = [
   ["Host a dinner", "dinner"], ["Read 12 books", "books"], ["New job", "briefcase"], ["Grow herbs", "plant"], ["Morning walks", "sun"],
   ["Save for a trip", "car"], ["Visit family", "ticket"], ["Climb a peak", "mountain"], ["Read the news", "news"], ["Learn Spanish", "speech"],
@@ -147,7 +150,9 @@ export function SignInBox({ initialError }: { initialError?: string }) {
 
 /** What signed-out visitors see: an overview, a sample card to play with, and sign-in. */
 export function Landing() {
-  const [done, setDone] = useState([0, 6, 7, 16, 18, 21]);
+  const [done, setDone] = useState(SAMPLE_DONE);
+  const [finale, setFinale] = useState(false);
+  const lastTap = useRef<HTMLElement | null>(null);
   const ticked = new Set(done);
   const bingos = completedLines(ticked).length;
   const [party, setParty] = useState(0); // lines completed by the last tap
@@ -155,9 +160,16 @@ export function Landing() {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   // Tapping a square that completes a new line gets the same celebration as the real board.
-  const toggle = (i: number) => {
+  const toggle = (i: number, square: HTMLElement) => {
     const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i];
     setDone(next);
+    lastTap.current = square;
+    if (next.length === 24) {
+      clearTimeout(timer.current);
+      setParty(0);
+      setFinale(true);
+      return;
+    }
     const gained = completedLines(new Set(next)).length - bingos;
     if (gained > 0) {
       setParty(gained);
@@ -193,7 +205,7 @@ export function Landing() {
                     key={i}
                     className={`tile${ticked.has(i) ? " done" : ""}`}
                     aria-pressed={ticked.has(i)}
-                    onClick={() => toggle(i)}
+                    onClick={(e) => toggle(i, e.currentTarget)}
                   >
                     <Icon name={icon} />
                     <span className="label" style={{ display: "block" }}>{label}</span>
@@ -217,10 +229,18 @@ export function Landing() {
           <div className="grow" style={{ flexBasis: "18rem" }}><SignInBox /></div>
         </section>
       </main>
+      {finale && (
+        <FullCard
+          text="That's what finishing all 24 looks like. Now picture it with your own."
+          button="Start the sample again"
+          onClose={() => (setFinale(false), lastTap.current?.focus())}
+          onButton={() => (setFinale(false), setDone(SAMPLE_DONE), lastTap.current?.focus())}
+        />
+      )}
       {party > 0 && (
         <>
-          <div className="toast" role="status">{done.length === 24 ? "Full card! Every square done." : bingoMessage(party)}</div>
-          <Confetti key={partyId} burst={done.length === 24 ? 3 : 2} />
+          <div className="toast" role="status">{bingoMessage(party)}</div>
+          <Confetti key={partyId} burst={2} />
         </>
       )}
     </>
