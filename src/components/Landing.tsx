@@ -21,7 +21,9 @@ export function SignInBox({ initialError }: { initialError?: string }) {
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [err, setErr] = useState<string | null>(initialError ?? null);
   const [wait, setWait] = useState(0);
-  const [resent, setResent] = useState(false);
+  const [resend, setResend] = useState<"no" | "sending" | "done">("no");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const attempt = useRef(0); // results from an abandoned request are ignored
   const sentRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (wait <= 0) return;
@@ -33,21 +35,39 @@ export function SignInBox({ initialError }: { initialError?: string }) {
   }, [state]);
 
   async function send() {
+    const mine = ++attempt.current;
     setErr(null);
     try {
       await api("/api/auth/request", { body: { email } });
+      if (mine !== attempt.current) return null;
       setWait(RESEND_WAIT);
       return true;
     } catch (e) {
+      if (mine !== attempt.current) return null;
       setErr((e as Error).message);
       return false;
     }
   }
+  async function sendAgain() {
+    if (wait > 0 || resend === "sending") return;
+    setResend("sending");
+    const ok = await send();
+    if (ok !== null) setResend(ok ? "done" : "no");
+  }
+  function changeEmail() {
+    attempt.current++;
+    setErr(null);
+    setResend("no");
+    setState("idle");
+    setTimeout(() => inputRef.current?.focus());
+  }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setState("sending");
-    setResent(false);
-    setState((await send()) ? "sent" : "idle");
+    setResend("no");
+    const ok = await send();
+    setState(ok ? "sent" : "idle");
+    if (!ok) setTimeout(() => inputRef.current?.focus());
   }
 
   if (state === "sent") {
@@ -64,12 +84,13 @@ export function SignInBox({ initialError }: { initialError?: string }) {
         </p>
         {err && <p className="error" role="alert">{err}</p>}
         <div className="row wrap" style={{ gap: "0.25rem 1rem" }}>
-          <button className="btn" disabled={wait > 0} onClick={async () => setResent(await send())}>
-            {wait > 0 ? `Send again in ${wait}s` : "Send again"}
+          {/* aria-disabled rather than disabled, so keyboard focus stays put during the wait. */}
+          <button className="btn" aria-disabled={wait > 0 || resend === "sending"} onClick={sendAgain}>
+            {resend === "sending" ? "Sending…" : wait > 0 ? `Send again in ${wait}s` : "Send again"}
           </button>
-          <button className="btn text" onClick={() => (setState("idle"), setErr(null))}>Use a different email</button>
+          <button className="btn text" onClick={changeEmail}>Use a different email</button>
         </div>
-        <span className="muted" role="status">{resent ? "Sent again." : ""}</span>
+        <span className="muted" role="status">{resend === "done" ? "Requested again. If nothing arrives, wait an hour and try once more." : ""}</span>
       </div>
     );
   }
@@ -78,7 +99,7 @@ export function SignInBox({ initialError }: { initialError?: string }) {
       {err && <p className="error" role="alert">{err}</p>}
       <label className="field">
         Email
-        <input type="email" required placeholder="you@example.com" value={email} readOnly={state === "sending"} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+        <input ref={inputRef} type="email" required placeholder="you@example.com" value={email} readOnly={state === "sending"} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
       </label>
       <BusyButton busy={state === "sending"} busyLabel="Sending your link…">Email me a sign-in link</BusyButton>
     </form>

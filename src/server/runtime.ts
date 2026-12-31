@@ -24,6 +24,10 @@ async function sendMail(mail: { to: string; subject: string; text: string; html?
     host: "smtp.gmail.com",
     port: 587,
     requireTLS: true,
+    // Give up (and log it) well before the hosting time limit if Gmail stalls.
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
     auth: { user, pass },
   });
   await transport.sendMail({ from: `Resolution Bingo <${user}>`, ...mail });

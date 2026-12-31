@@ -45,7 +45,7 @@ button { cursor: pointer; }
 .spinner { width: 1.125rem; height: 1.125rem; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, 0.35); border-top-color: #fff; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .sent h2:focus { outline: none; }
-.sent .btn:disabled { background: #fff; border-color: var(--line); color: var(--muted); }
+.sent .btn[aria-disabled="true"] { cursor: default; background: #fff; border-color: var(--line); color: var(--muted); }
 .envelope { width: 3.5rem; height: 3.5rem; border-radius: 0.875rem; background: var(--gold); display: flex; align-items: center; justify-content: center; }
 .btn.text { border: 0; color: var(--link); padding: 0 0.5rem; }
 .field { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.875rem; font-weight: 600; }
