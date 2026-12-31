@@ -1,6 +1,17 @@
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/**
+ * A typed name made safe to greet someone with, or null to leave it out. Anyone with an invite
+ * link can type a name for someone else's address, so nothing link-like or multi-line gets through.
+ */
+export function nameForEmail(name: string): string | null {
+  const clean = name.replace(/[\p{C}\s]+/gu, " ").trim();
+  if (!clean || clean.length > 40) return null;
+  if (/[/:@]|www\.|[\p{L}\p{N}]\.[\p{L}]{2,}/iu.test(clean)) return null;
+  return clean;
+}
+
 export type EmailContent = {
   /** Short line shown in the inbox preview next to the subject. */
   preview: string;

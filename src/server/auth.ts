@@ -1,7 +1,7 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { loginTokens, sessions, users } from "@/db/schema";
 import { AppError, normalizeEmail, type Ctx } from "./context";
-import { renderEmail } from "./emailTemplate";
+import { nameForEmail, renderEmail } from "./emailTemplate";
 import { hashToken, LOGIN_LINK_TTL, newToken, SESSION_TTL } from "./tokens";
 
 export type User = typeof users.$inferSelect;
@@ -27,7 +27,8 @@ export async function issueSignInLink(ctx: Ctx, userId: string): Promise<string>
 export async function sendSignInEmail(ctx: Ctx, user: User): Promise<void> {
   const link = await issueSignInLink(ctx, user.id);
   // An account nobody has named yet is greeted without the placeholder made from its email.
-  const hello = user.nameIsPlaceholder ? "Hi there" : `Hi ${user.name}`;
+  const name = user.nameIsPlaceholder ? null : nameForEmail(user.name);
+  const hello = name ? `Hi ${name}` : "Hi there";
   const { html, text } = renderEmail({
     preview: "One tap and you're in. No password needed.",
     heading: `${hello}, here's your sign-in link`,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderEmail } from "./emailTemplate";
+import { nameForEmail, renderEmail } from "./emailTemplate";
 
 describe("renderEmail", () => {
   const out = renderEmail({
@@ -21,5 +21,15 @@ describe("renderEmail", () => {
     expect(links.find((l) => l.label === "Sign in")?.href).toBe(url);
     expect(links.find((l) => l.label === url)?.href).toBe(url);
     expect(out.text).toContain("Sign in: https://x.test/api/auth/verify?token=abc&x=1");
+  });
+});
+
+describe("nameForEmail", () => {
+  it("keeps ordinary names", () => {
+    for (const n of ["Fred", "Anne-Marie O'Neil", "J. R. Smith", "\u5f20\u4f1f"]) expect(nameForEmail(n)).toBe(n);
+  });
+  it("drops anything link-like and flattens line breaks", () => {
+    for (const n of ["https://evil.example/win", "win at evil.com", "www.evil", "a@b.co", "x".repeat(60)]) expect(nameForEmail(n)).toBeNull();
+    expect(nameForEmail("Fred\nChoi")).toBe("Fred Choi");
   });
 });
