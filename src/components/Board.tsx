@@ -10,18 +10,20 @@ const DIFF = { easy: 1, medium: 2, hard: 3 } as const;
 
 /**
  * A locked board: grid or list, the "closest to bingo" hint, and the tick sheet.
- * `canEdit` is false when looking at someone else's board.
+ * `canEdit` is false when looking at someone else's board, unless you're the site admin. `mine` says whose it is.
  */
 export function Board({
   squares: initial,
   ownerName,
   canEdit,
+  mine,
   defaultList,
   side,
 }: {
   squares: Square[];
   ownerName: string;
   canEdit: boolean;
+  mine: boolean;
   defaultList: boolean;
   side?: React.ReactNode;
 }) {
@@ -55,10 +57,11 @@ export function Board({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const latest = useRef(squares);
+  // While the full-card dialog is up, Escape closes that and leaves the sheet under it alone.
+  const finaleNow = useRef(false);
   useEffect(() => {
-    latest.current = squares;
-  }, [squares]);
+    finaleNow.current = finale;
+  }, [finale]);
 
   const openId = open?.id;
   useEffect(() => {
@@ -66,13 +69,13 @@ export function Board({
   }, [openId]);
   const fail = (sq: Square, e: unknown) => {
     if (openNow.current === sq.id) setErr((e as Error).message);
-    else if (!openNow.current) setErr(`"${sq.text}": ${(e as Error).message}`);
+    else setErr(`"${sq.text}": ${(e as Error).message}`);
   };
   // Dialog manners: focus moves in, Escape closes, focus returns to the square.
   useEffect(() => {
     if (!openId) return;
     sheetRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !finaleNow.current && setOpen(null);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
@@ -102,10 +105,12 @@ export function Board({
     mark(sq.id, true);
     setErr(null);
     try {
-      const r = await api<{ newBingos: number }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
+      const r = await api<{ newBingos: number; full: boolean }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
       setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, completedAt: value ? new Date().toISOString() : null } : s)));
       setOpen((o) => (o?.id === sq.id ? null : o));
-      if (value && latest.current.length === 24 && latest.current.every((s) => s.id === sq.id || s.completedAt)) {
+      if (r.full) {
+        // The other ticks may have come from another device, so fill in any this one hasn't seen.
+        setSquares((all) => all.map((s) => (s.completedAt ? s : { ...s, completedAt: new Date().toISOString() })));
         setParty(null);
         setFinale(true);
       } else if (value) {
@@ -225,7 +230,7 @@ export function Board({
           <div className="card stack" style={{ gap: "0.375rem", background: "var(--gold)", borderColor: "var(--gold)" }}>
             <span className="eyebrow" style={{ color: "var(--ink)" }}>Full card</span>
             <strong style={{ fontSize: "1.0625rem", lineHeight: 1.3, textWrap: "balance" }}>
-              {canEdit ? "You finished all 24 resolutions" : `${ownerName} finished all 24 resolutions`} on {fmtDate(squares.reduce((last, s) => (s.completedAt! > last ? s.completedAt! : last), ""))}.
+              {mine ? "You" : ownerName} finished all 24 resolutions on {fmtDate(squares.reduce((last, s) => (s.completedAt! > last ? s.completedAt! : last), ""))}.
             </strong>
           </div>
         )}
@@ -290,8 +295,8 @@ export function Board({
       )}
       {finale && (
         <FullCard
-          text="You did all 24 resolutions, and every single line is a bingo."
-          button="See my finished board"
+          text={`${mine ? "You" : ownerName} did all 24 resolutions, and every single line is a bingo.`}
+          button={mine ? "See my finished board" : "See the finished board"}
           onClose={() => (setFinale(false), openerRef.current?.focus())}
         />
       )}

@@ -22,7 +22,7 @@ function MemberBoard({ groupId, membershipId, me }: { groupId: string; membershi
       </Link>
       {m.board?.squares ? (
         // The site admin may tick on someone's behalf; everyone else just looks.
-        <Board squares={m.board.squares} ownerName={m.name} canEdit={me.isSiteAdmin || m.userId === me.user.id} defaultList={me.user.largeText} />
+        <Board squares={m.board.squares} ownerName={m.name} canEdit={me.isSiteAdmin || m.userId === me.user.id} mine={m.userId === me.user.id} defaultList={me.user.largeText} />
       ) : (
         <WritingBoard name={m.name} entered={m.board?.entered ?? 0} />
       )}

@@ -276,6 +276,12 @@ describe("boards", () => {
     await setDone(t.ctx, anthea, at(14).id, false);
     expect((await setDone(t.ctx, anthea, at(14).id, true)).newBingos).toBe(1);
 
+    // The last square finishes the card, once.
+    const rest = resolutions.filter((r) => ![10, 11, 13, 14].includes(r.position!));
+    for (const [i, r] of rest.entries()) expect((await setDone(t.ctx, anthea, r.id, true)).full).toBe(i === rest.length - 1);
+    expect((await setDone(t.ctx, anthea, at(0).id, true)).full).toBe(false); // repeat is a no-op
+    expect((await setDone(t.ctx, anthea, at(0).id, false)).full).toBe(false);
+
     await editText(t.ctx, anthea, at(0).id, "  Better wording  ");
     const after = await getMyBoard(t.ctx, anthea, group.id);
     expect(after.resolutions.find((r) => r.id === at(0).id)).toMatchObject({ text: "Better wording", position: 0 });

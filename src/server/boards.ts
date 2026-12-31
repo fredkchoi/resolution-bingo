@@ -120,7 +120,7 @@ async function labelsFor(ctx: Ctx, texts: string[]) {
     const labels = await ctx.labelSquares(texts);
     if (labels.length !== texts.length) throw new Error("label count mismatch");
     return labels.map((l, i) => ({
-      shortLabel: l.shortLabel.replace(/\p{C}/gu, "").trim().slice(0, 24) || fallback[i].shortLabel,
+      shortLabel: l.shortLabel.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 24) || fallback[i].shortLabel,
       iconKey: Object.hasOwn(ICONS, l.iconKey) ? l.iconKey : fallback[i].iconKey,
     }));
   } catch (err) {
@@ -160,7 +160,8 @@ async function loadOwned(ctx: Ctx, viewer: Viewer, resolutionId: string) {
 
 /**
  * Tick or untick a square. A tick queues a group email for 10 minutes later;
- * unticking inside that window cancels it. Returns how many bingos the tick completed.
+ * unticking inside that window cancels it. Returns how many bingos the tick completed, and
+ * whether it finished the whole card (asked afterwards, so ticks from two devices count together).
  */
 export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, done: boolean) {
   const { resolution, board } = await loadOwned(ctx, viewer, resolutionId);
@@ -212,7 +213,16 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
     const after = new Set(tickedBefore).add(resolution.position);
     newBingos = completedLines(after).length - completedLines(tickedBefore).length;
   }
-  return { done, newBingos };
+  let full = false;
+  if (changed && done) {
+    const left = await ctx.db
+      .select({ id: resolutions.id })
+      .from(resolutions)
+      .where(and(eq(resolutions.boardId, board.id), isNull(resolutions.completedAt)))
+      .limit(1);
+    full = left.length === 0;
+  }
+  return { done, newBingos, full };
 }
 
 /** Fix wording. Allowed after lock; position and difficulty never change here. */
