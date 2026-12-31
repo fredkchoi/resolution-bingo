@@ -49,8 +49,30 @@ export function Board({
   const [editing, setEditing] = useState<string | null>(null);
   const [party, setParty] = useState<{ n: number; text: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+
+  const openId = open?.id;
+  // Dialog manners: focus moves in, Escape closes, focus returns to the square.
+  useEffect(() => {
+    if (!openId) return;
+    sheetRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      openerRef.current?.focus();
+    };
+  }, [openId]);
+  const show = (sq: Square, el: HTMLElement) => {
+    openerRef.current = el;
+    setOpen(sq);
+    setEditing(null);
+    setErr(null);
+  };
 
   const byPos = useMemo(() => new Map(squares.map((s) => [s.position, s])), [squares]);
   const ticked = useMemo(
@@ -64,6 +86,8 @@ export function Board({
   const hintSet = new Set(next && next.missing.length <= 2 ? next.missing : []);
 
   async function setDone(sq: Square, value: boolean) {
+    if (busy) return;
+    setBusy(true);
     setErr(null);
     try {
       const r = await api<{ newBingos: number }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
@@ -77,18 +101,21 @@ export function Board({
     } catch (e) {
       setErr((e as Error).message);
     }
+    setBusy(false);
   }
   async function saveText(sq: Square) {
-    if (editing === null) return;
+    if (editing === null || busy) return;
+    setBusy(true);
     try {
-      await api(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { text: editing } });
-      const text = editing.trim();
-      setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, text } : s)));
-      setOpen({ ...sq, text });
+      const r = await api<{ text: string; shortLabel: string; iconKey: string }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { text: editing } });
+      const next = { ...sq, text: r.text, shortLabel: r.shortLabel, iconKey: r.iconKey };
+      setSquares((all) => all.map((s) => (s.id === sq.id ? next : s)));
+      setOpen(next);
       setEditing(null);
     } catch (e) {
       setErr((e as Error).message);
     }
+    setBusy(false);
   }
 
   const helps = (pos: number | null) => {
@@ -136,7 +163,7 @@ export function Board({
                   key={pos}
                   className={`tile${sq.completedAt ? " done" : ""}${hintSet.has(pos) ? " hint" : ""}`}
                   aria-label={`${sq.text} ${sq.completedAt ? "Done." : "Not done."}`}
-                  onClick={() => (setOpen(sq), setEditing(null), setErr(null))}
+                  onClick={(e) => show(sq, e.currentTarget)}
                 >
                   <Icon name={sq.iconKey} />
                   <span className="label">{sq.shortLabel ?? sq.text}</span>
@@ -163,7 +190,7 @@ export function Board({
                 key={sq.id}
                 className={`list-row${sq.completedAt ? " done" : ""}`}
                 aria-pressed={Boolean(sq.completedAt)}
-                onClick={() => (setOpen(sq), setEditing(null), setErr(null))}
+                onClick={(e) => show(sq, e.currentTarget)}
               >
                 <span className="box" aria-hidden="true">{sq.completedAt && <Icon name="check" size={22} />}</span>
                 <span>
@@ -181,7 +208,7 @@ export function Board({
             <span className="eyebrow" style={{ color: "var(--link)" }}>Closest to bingo</span>
             <strong style={{ fontSize: "1.0625rem", lineHeight: 1.3 }}>
               {next.name} needs {next.missing.length === 1 ? "one more" : `${next.missing.length} more`}
-              {next.missing.length <= 2 && `: ${next.missing.map((p) => byPos.get(p)?.text).filter(Boolean).join(" ")}`}
+              {next.missing.length <= 2 && `: ${next.missing.map((p) => byPos.get(p)?.text).filter(Boolean).join(" and ")}`}
               {next.missing.length > 2 && "."}
             </strong>
           </div>
@@ -191,14 +218,14 @@ export function Board({
 
       {open && (
         <div className="scrim" onClick={(e) => e.target === e.currentTarget && setOpen(null)}>
-          <div className="sheet" role="dialog" aria-modal="true" aria-label="Resolution">
+          <div className="sheet" role="dialog" aria-modal="true" aria-label="Resolution" ref={sheetRef}>
             <div className="handle" />
             <div className="row between">
               <span className="row muted" style={{ fontWeight: 700, gap: "0.5rem" }}>
                 <span className="dots" aria-hidden="true">{Array.from({ length: DIFF[open.difficulty] }, (_, i) => <i key={i} />)}</span>
                 {open.difficulty.charAt(0).toUpperCase() + open.difficulty.slice(1)} · Row {Math.floor((open.position ?? 0) / 5) + 1}, column {((open.position ?? 0) % 5) + 1}
               </span>
-              <button className="close" aria-label="Close" onClick={() => setOpen(null)}>✕</button>
+              <button className="close" aria-label="Close" onClick={() => setOpen(null)} data-autofocus={canEdit ? undefined : ""}>✕</button>
             </div>
             {editing === null ? (
               <div className="row" style={{ alignItems: "flex-start", gap: "1rem" }}>
@@ -217,7 +244,7 @@ export function Board({
             )}
             {canEdit && editing === null && (
               <>
-                <button className="btn primary big" onClick={() => setDone(open, !open.completedAt)}>
+                <button className="btn primary big" data-autofocus="" disabled={busy} onClick={() => setDone(open, !open.completedAt)}>
                   {open.completedAt ? "Undo: not done yet" : <><Icon name="check" size={22} /> I did it</>}
                 </button>
                 <button className="btn text" onClick={() => setEditing(open.text)}>Fix the wording</button>
@@ -226,7 +253,7 @@ export function Board({
             {canEdit && editing !== null && (
               <div className="row">
                 <button className="btn grow" onClick={() => setEditing(null)}>Cancel</button>
-                <button className="btn primary grow" onClick={() => saveText(open)} disabled={!editing.trim()}>Save</button>
+                <button className="btn primary grow" onClick={() => saveText(open)} disabled={busy || !editing.trim()}>Save</button>
               </div>
             )}
             {!canEdit && <p className="muted">{open.completedAt ? "Done." : "Not done yet."}</p>}

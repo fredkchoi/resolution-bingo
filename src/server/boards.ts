@@ -130,7 +130,7 @@ async function labelBoard(ctx: Ctx, boardId: string) {
       .update(resolutions)
       .set({
         shortLabel: (labels[i].shortLabel || fb.shortLabel).slice(0, 24),
-        iconKey: labels[i].iconKey in ICONS ? labels[i].iconKey : fb.iconKey,
+        iconKey: Object.hasOwn(ICONS, labels[i].iconKey) ? labels[i].iconKey : fb.iconKey,
       })
       .where(eq(resolutions.id, item.id));
   }
@@ -223,7 +223,7 @@ export async function editText(ctx: Ctx, viewer: Viewer, resolutionId: string, t
   await ctx.db.transaction(async (tx) => {
     const updated = await tx
       .update(resolutions)
-      .set({ text: clean, ...(board.status === "locked" ? { shortLabel: fb.shortLabel } : {}) })
+      .set({ text: clean, ...(board.status === "locked" ? { shortLabel: fb.shortLabel, iconKey: fb.iconKey } : {}) })
       .where(eq(resolutions.id, resolutionId))
       .returning({ id: resolutions.id });
     // The row can vanish if a draft autosave replaced it a moment ago.
@@ -236,6 +236,7 @@ export async function editText(ctx: Ctx, viewer: Viewer, resolutionId: string, t
       detail: resolution.text,
     });
   });
+  return { text: clean, shortLabel: fb.shortLabel, iconKey: fb.iconKey };
 }
 
 

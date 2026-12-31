@@ -34,7 +34,7 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
         Deadline for everyone
         <span className="row">
           <input type="date" className="grow" value={date} onChange={(e) => setDate(e.target.value)} />
-          <button className="btn" onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: endOfDay(date) } }), "Deadline updated.")}>Save</button>
+          <button className="btn" disabled={!date} onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: endOfDay(date) } }), "Deadline updated.")}>Save</button>
         </span>
       </label>
       <div className="stack" style={{ gap: "0.375rem" }}>
@@ -43,7 +43,14 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
             <span>{m.name}</span>
             <span className="row">
               {m.board?.status !== "locked" && (
-                <button className="btn text" onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: endOfDay(date), membershipId: m.membershipId } }), `${m.name} now has until ${fmtDate(endOfDay(date))}.`)}>Give until date above</button>
+                <button
+                  className="btn text"
+                  disabled={!date || endOfDay(date) <= view.season.deadline}
+                  title="Pick a date later than the group deadline first"
+                  onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: endOfDay(date), membershipId: m.membershipId } }), `${m.name} now has until ${fmtDate(endOfDay(date))}.`)}
+                >
+                  Give until date above
+                </button>
               )}
               <button className="btn text" onClick={() => confirm(`Remove ${m.name} from the group? Their board is kept and you can add them back.`) && run(() => api(`/api/groups/${gid}/members/${m.membershipId}`, { method: "DELETE" }), `${m.name} removed.`)}>Remove</button>
             </span>

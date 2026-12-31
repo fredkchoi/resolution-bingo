@@ -55,10 +55,11 @@ function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
                     style={{ background: t.color }}
                     aria-label={t.name}
                     aria-pressed={theme === key}
-                    onClick={async () => {
-                      await api(`/api/groups/${groupId}/board`, { method: "PATCH", body: { theme: key } });
-                      board.setData({ ...board.data!, board: { ...board.data!.board, theme: key } });
-                    }}
+                    onClick={() =>
+                      api(`/api/groups/${groupId}/board`, { method: "PATCH", body: { theme: key } })
+                        .then(() => board.setData({ ...board.data!, board: { ...board.data!.board, theme: key } }))
+                        .catch(() => {})
+                    }
                   />
                 ))}
               </div>

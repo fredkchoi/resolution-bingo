@@ -24,7 +24,8 @@ export function fallbackLabel(text: string): { shortLabel: string; iconKey: stri
 /** Ask Claude for a 1-2 word label and the best library icon per resolution. Throws on any problem. */
 export async function labelWithClaude(texts: string[]): Promise<{ shortLabel: string; iconKey: string }[]> {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set");
-  const client = new Anthropic();
+  // Short leash: locking must not hang on this. The caller falls back to keyword labels.
+  const client = new Anthropic({ timeout: 10_000, maxRetries: 0 });
   const res = await client.messages.create({
     model: process.env.ANTHROPIC_MODEL ?? "claude-haiku-5-5",
     max_tokens: 2000,

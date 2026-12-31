@@ -43,7 +43,7 @@ export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
   if (!user && ctx.siteAdminEmails.includes(email)) {
     [user] = await ctx.db
       .insert(users)
-      .values({ email, name: defaultName(email), isSiteAdmin: true })
+      .values({ email, name: defaultName(email), nameIsPlaceholder: true, isSiteAdmin: true })
       .returning();
   }
   if (!user) return;
@@ -129,7 +129,10 @@ export async function updateMe(
   if (patch.name !== undefined && !patch.name.trim()) {
     throw new AppError(400, "name_required", "Please enter your name.");
   }
-  const clean = { ...patch, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}) };
+  const clean = {
+    ...patch,
+    ...(patch.name !== undefined ? { name: patch.name.trim(), nameIsPlaceholder: false } : {}),
+  };
   if (Object.keys(clean).length) await ctx.db.update(users).set(clean).where(eq(users.id, viewer.user.id));
 }
 

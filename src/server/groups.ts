@@ -8,7 +8,7 @@ import {
   seasons,
   users,
 } from "@/db/schema";
-import { defaultName, sendSignInEmail, type User, type Viewer } from "./auth";
+import { sendSignInEmail, type User, type Viewer } from "./auth";
 import { AppError, normalizeEmail, type Ctx } from "./context";
 import { GROUP_LINK_TTL, hashToken, newToken } from "./tokens";
 
@@ -24,10 +24,11 @@ async function findOrCreateUser(ctx: Ctx, person: Person): Promise<User> {
     .values({ email, name, isSiteAdmin: ctx.siteAdminEmails.includes(email) })
     .onConflictDoNothing();
   const [user] = await ctx.db.select().from(users).where(eq(users.email, email));
-  // An account that still has its placeholder name takes the name just typed.
-  if (user.name === defaultName(email) && name !== user.name) {
-    await ctx.db.update(users).set({ name }).where(eq(users.id, user.id));
-    return { ...user, name };
+  // Only an auto-created account that nobody has named yet takes the name just typed.
+  // A real name is never changed from here: this path needs no sign-in.
+  if (user.nameIsPlaceholder) {
+    await ctx.db.update(users).set({ name, nameIsPlaceholder: false }).where(eq(users.id, user.id));
+    return { ...user, name, nameIsPlaceholder: false };
   }
   return user;
 }

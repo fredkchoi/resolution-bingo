@@ -5,9 +5,15 @@ import { api, type Me } from "@/lib/client";
 
 function Settings({ me, reload }: { me: Me; reload: () => void }) {
   const [name, setName] = useState(me.user.name);
+  const [err, setErr] = useState<string | null>(null);
   const patch = async (body: Record<string, unknown>) => {
-    await api("/api/me", { method: "PATCH", body });
-    reload();
+    try {
+      await api("/api/me", { method: "PATCH", body });
+      setErr(null);
+      reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
   };
   const signOut = async (everywhere: boolean) => {
     await api("/api/auth/signout", { body: { everywhere } });
@@ -25,6 +31,7 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
     <main className="page narrow">
       <h1>Me</h1>
       <span className="muted">{me.user.email}</span>
+      {err && <p className="error" role="alert">{err}</p>}
       <label className="field">
         Name
         <span className="row">

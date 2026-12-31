@@ -37,6 +37,8 @@ export const users = pgTable("users", {
   id: id(),
   email: text("email").notNull().unique(), // stored lower-cased
   name: text("name").notNull(),
+  /** True only for an account auto-created from an email, until its owner types a name. */
+  nameIsPlaceholder: boolean("name_is_placeholder").notNull().default(false),
   avatarColor: text("avatar_color").notNull().default("#5b7cfa"),
   avatarUrl: text("avatar_url"), // phase 3: uploaded photo
   largeText: boolean("large_text").notNull().default(false),

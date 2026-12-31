@@ -24,25 +24,40 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
   });
   const [theme, setTheme] = useState(initial.board.theme);
   const [tab, setTab] = useState<Diff>("easy");
-  const [saved, setSaved] = useState<"saved" | "saving" | "error">("saved");
+  const [saved, setSaved] = useState<"saved" | "unsaved" | "saving" | "error">("saved");
   const [err, setErr] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [locking, setLocking] = useState(false);
   const dirty = useRef(false);
   const inflight = useRef<Promise<unknown>>(Promise.resolve());
 
+  const latest = useRef({ texts, theme });
+  useEffect(() => {
+    latest.current = { texts, theme };
+  }, [texts, theme]);
+  const url = `/api/groups/${groupId}/board`;
   const payload = () => ({
-    theme,
-    items: DIFFS.flatMap((d) => texts[d].filter((t) => t.trim()).map((text) => ({ text, difficulty: d }))),
+    theme: latest.current.theme,
+    items: DIFFS.flatMap((d) =>
+      latest.current.texts[d].filter((t) => t.trim()).map((text) => ({ text, difficulty: d })),
+    ),
   });
-  const save = () => {
+  /** Resolves true when the save landed. Saves run one after another, never overlapping. */
+  const save = (): Promise<boolean> => {
     dirty.current = false;
     setSaved("saving");
-    inflight.current = inflight.current
-      .then(() => api(`/api/groups/${groupId}/board`, { method: "PUT", body: payload() }))
-      .then(() => setSaved("saved"))
-      .catch((e) => (setSaved("error"), setErr((e as Error).message)));
-    return inflight.current;
+    const run = inflight.current.then(() =>
+      api(url, { method: "PUT", body: payload() }).then(
+        () => (setSaved(dirty.current ? "unsaved" : "saved"), true),
+        (e) => (setSaved("error"), setErr((e as Error).message), false),
+      ),
+    );
+    inflight.current = run;
+    return run;
+  };
+  const touch = () => {
+    dirty.current = true;
+    setSaved("unsaved");
   };
   // Autosave a moment after the last change.
   useEffect(() => {
@@ -51,6 +66,20 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [texts, theme]);
+  // Leaving the screen (or the tab) with unsaved typing: send it on the way out.
+  useEffect(() => {
+    const flush = () => {
+      if (!dirty.current) return;
+      dirty.current = false;
+      fetch(url, { method: "PUT", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(payload()) });
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]);
 
   const count = (d: Diff) => texts[d].filter((t) => t.trim()).length;
   const total = DIFFS.reduce((n, d) => n + count(d), 0);
@@ -62,10 +91,12 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
     setErr(null);
     try {
       // Finish any pending save first, so the lock sees the final wording.
-      await save();
+      if (!(await save())) throw new Error("Couldn't save your latest changes, so the board was not locked. Try again.");
       await api(`/api/groups/${groupId}/board/lock`, { method: "POST", body: {} });
       onLocked();
     } catch (e) {
+      // Already locked (say, a retry after a slow first attempt): that is success.
+      if ((e as { code?: string }).code === "locked") return onLocked();
       setErr((e as Error).message);
       setLocking(false);
       setConfirming(false);
@@ -97,7 +128,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
               maxLength={140}
               placeholder="Type a resolution"
               onChange={(e) => {
-                dirty.current = true;
+                touch();
                 setTexts((t) => ({ ...t, [tab]: t[tab].map((v, j) => (j === i ? e.target.value : v)) }));
               }}
             />
@@ -114,7 +145,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
               style={{ background: t.color }}
               aria-label={t.name}
               aria-pressed={theme === key}
-              onClick={() => ((dirty.current = true), setTheme(key))}
+              onClick={() => (touch(), setTheme(key))}
             />
           ))}
         </div>
@@ -136,7 +167,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
         </div>
       )}
       <p className="muted" style={{ textAlign: "center", fontSize: "0.875rem" }} aria-live="polite">
-        {saved === "saving" ? "Saving…" : saved === "error" ? "Couldn't save. Check your connection." : "All changes saved."}
+        {saved === "saving" || saved === "unsaved" ? "Saving…" : saved === "error" ? "Couldn't save. Check your connection." : "All changes saved."}
       </p>
     </main>
   );

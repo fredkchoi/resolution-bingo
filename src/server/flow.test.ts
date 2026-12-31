@@ -75,6 +75,18 @@ describe("sign-in", () => {
   });
 });
 
+describe("names", () => {
+  it("an invite holder cannot rename an existing person", async () => {
+    const { fred, group } = await setup();
+    const code = (await getGroupView(t.ctx, fred, group.id)).group.inviteCode!;
+    // Fred's placeholder name was replaced by the name he typed when creating the group.
+    expect((await getGroupView(t.ctx, fred, group.id)).members.map((m) => m.name).sort()).toEqual(["Anthea", "Fred"]);
+    await joinGroup(t.ctx, { inviteCode: code, person: { name: "Stinky", email: "anthea@example.com" } });
+    await joinGroup(t.ctx, { inviteCode: code, person: { name: "Not Fred", email: "fred@example.com" } });
+    expect((await getGroupView(t.ctx, fred, group.id)).members.map((m) => m.name).sort()).toEqual(["Anthea", "Fred"]);
+  });
+});
+
 describe("sign-in limits", () => {
   it("sends at most 5 link emails per person per hour", async () => {
     for (let i = 0; i < 8; i++) await requestSignIn(t.ctx, "fred@example.com");

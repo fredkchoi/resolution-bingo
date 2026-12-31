@@ -11,6 +11,7 @@ export const PATCH = api(async (ctx, req: Request, { params }: P) => {
     .parse(await req.json());
   const viewer = await requireViewer(ctx);
   const { id } = await params;
-  if (b.text !== undefined) await editText(ctx, viewer, id, b.text);
-  if (b.done !== undefined) return setDone(ctx, viewer, id, b.done);
+  const edited = b.text !== undefined ? await editText(ctx, viewer, id, b.text) : undefined;
+  const ticked = b.done !== undefined ? await setDone(ctx, viewer, id, b.done) : undefined;
+  return { ...edited, ...ticked };
 });
