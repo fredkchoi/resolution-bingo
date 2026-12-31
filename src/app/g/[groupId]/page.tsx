@@ -27,6 +27,7 @@ function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
         squares={board.data.resolutions}
         ownerName={me.user.name}
         canEdit
+        mine
         defaultList={me.user.largeText}
         side={
           <>

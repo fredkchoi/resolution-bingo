@@ -12,13 +12,27 @@ const cache = new Map<string, unknown>();
 /** Goes up on every change we send; an answer requested before a change may already be out of date. */
 let changes = 0;
 
-export async function api<T = unknown>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+/** Changes still on their way. */
+const pending = new Set<Promise<unknown>>();
+
+export function api<T = unknown>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const method = init?.method ?? (init?.body !== undefined ? "POST" : "GET");
+  const run = send<T>(path, method, init?.body);
+  if (method !== "GET") {
+    const done = run.catch(() => {}).finally(() => pending.delete(done));
+    pending.add(done);
+  }
+  return run;
+}
+
+async function send<T>(path: string, method: string, body: unknown): Promise<T> {
   try {
     const res = await fetch(path, {
       method,
-      headers: init?.body !== undefined ? { "content-type": "application/json" } : undefined,
-      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+      headers: body !== undefined ? { "content-type": "application/json" } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }).catch(() => {
+      throw new ApiError(0, "offline", "Couldn't reach the app. Check your connection and try again.");
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.message ?? "Something went wrong.");
@@ -65,7 +79,10 @@ export function useApi<T>(path: string | null, keep: (data: T) => boolean = () =
           window.location.reload();
           return;
         }
-        if (keepRef.current(d)) cache.set(path, d);
+        if (pending.size) {
+          // A change is still on its way, so this may be the old state. Show it, then ask again.
+          Promise.all(pending).then(() => live && setN((x) => x + 1));
+        } else if (keepRef.current(d)) cache.set(path, d);
         if (live) {
           setData(d);
           setError(null);
@@ -125,10 +142,11 @@ export const localDay = (iso: string) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
-/** Latest day the date inputs accept. */
+/** First and last day the date inputs accept. */
+export const MIN_DAY = "2020-01-01";
 export const MAX_DAY = "2100-12-31";
 /** End of a YYYY-MM-DD day in the viewer's time zone, or null for an empty or impossible date. */
-export const endOfDay = (d: string) => (/^\d{4}-\d\d-\d\d$/.test(d) ? new Date(`${d}T23:59:00`).toISOString() : null);
+export const endOfDay = (d: string) => (/^2\d{3}-\d\d-\d\d$/.test(d) ? new Date(`${d}T23:59:00`).toISOString() : null);
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
 

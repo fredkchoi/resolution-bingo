@@ -41,9 +41,13 @@ export async function saveDraft(
   ctx: Ctx,
   viewer: Viewer,
   groupId: string,
-  input: { items: DraftItem[]; theme?: string },
+  input: { items: DraftItem[]; theme?: string; boardId?: string },
 ) {
   const { board } = await getMyBoard(ctx, viewer, groupId);
+  // A tab left open after someone else signed in would otherwise save one person's draft onto another's board.
+  if (input.boardId && input.boardId !== board.id) {
+    throw new AppError(409, "other_board", "Someone else is signed in on this browser now. Reload the page to continue.");
+  }
   if (input.theme && !THEMES.includes(input.theme as Theme)) {
     throw new AppError(400, "bad_theme", "Unknown color theme.");
   }
@@ -113,26 +117,27 @@ export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
   return getMyBoard(ctx, viewer, groupId);
 }
 
-/** Give every square a short label and an icon. Never blocks locking: failures fall back. */
-async function labelBoard(ctx: Ctx, boardId: string) {
-  const items = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, boardId));
-  let labels: { shortLabel: string; iconKey: string }[];
+/** A short label and an icon for each text. Never throws: any failure falls back to the no-AI version. */
+async function labelsFor(ctx: Ctx, texts: string[]) {
+  const fallback = texts.map(fallbackLabel);
   try {
-    labels = await ctx.labelSquares(items.map((i) => i.text));
-    if (labels.length !== items.length) throw new Error("label count mismatch");
+    const labels = await ctx.labelSquares(texts);
+    if (labels.length !== texts.length) throw new Error("label count mismatch");
+    return labels.map((l, i) => ({
+      shortLabel: l.shortLabel.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 24) || fallback[i].shortLabel,
+      iconKey: Object.hasOwn(ICONS, l.iconKey) ? l.iconKey : fallback[i].iconKey,
+    }));
   } catch (err) {
     console.error("labelSquares failed; using fallback", err);
-    labels = items.map((i) => fallbackLabel(i.text));
+    return fallback;
   }
+}
+
+async function labelBoard(ctx: Ctx, boardId: string) {
+  const items = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, boardId));
+  const labels = await labelsFor(ctx, items.map((i) => i.text));
   for (const [i, item] of items.entries()) {
-    const fb = fallbackLabel(item.text);
-    await ctx.db
-      .update(resolutions)
-      .set({
-        shortLabel: (labels[i].shortLabel || fb.shortLabel).slice(0, 24),
-        iconKey: Object.hasOwn(ICONS, labels[i].iconKey) ? labels[i].iconKey : fb.iconKey,
-      })
-      .where(eq(resolutions.id, item.id));
+    await ctx.db.update(resolutions).set(labels[i]).where(eq(resolutions.id, item.id));
   }
 }
 
@@ -159,7 +164,8 @@ async function loadOwned(ctx: Ctx, viewer: Viewer, resolutionId: string) {
 
 /**
  * Tick or untick a square. A tick queues a group email for 10 minutes later;
- * unticking inside that window cancels it. Returns how many bingos the tick completed.
+ * unticking inside that window cancels it. Returns how many bingos the tick completed, and
+ * whether it finished the whole card (asked afterwards, so ticks from two devices count together).
  */
 export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, done: boolean) {
   const { resolution, board } = await loadOwned(ctx, viewer, resolutionId);
@@ -211,7 +217,16 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
     const after = new Set(tickedBefore).add(resolution.position);
     newBingos = completedLines(after).length - completedLines(tickedBefore).length;
   }
-  return { done, newBingos };
+  let full = false;
+  if (changed && done) {
+    const left = await ctx.db
+      .select({ id: resolutions.id })
+      .from(resolutions)
+      .where(and(eq(resolutions.boardId, board.id), isNull(resolutions.completedAt)))
+      .limit(1);
+    full = left.length === 0;
+  }
+  return { done, newBingos, full };
 }
 
 /** Fix wording. Allowed after lock; position and difficulty never change here. */
@@ -219,14 +234,17 @@ export async function editText(ctx: Ctx, viewer: Viewer, resolutionId: string, t
   const { resolution, board } = await loadOwned(ctx, viewer, resolutionId);
   const clean = text.trim().slice(0, MAX_TEXT);
   if (!clean) throw new AppError(400, "empty", "A resolution can't be empty.");
-  const fb = fallbackLabel(clean);
+  if (clean === resolution.text) return { text: clean, shortLabel: resolution.shortLabel, iconKey: resolution.iconKey };
+  // Drafts get their labels when the board is locked. Asked before the transaction, so no row waits on Claude.
+  const [label] = board.status === "locked" ? await labelsFor(ctx, [clean]) : [{ shortLabel: null, iconKey: null }];
   await ctx.db.transaction(async (tx) => {
     const updated = await tx
       .update(resolutions)
-      .set({ text: clean, ...(board.status === "locked" ? { shortLabel: fb.shortLabel, iconKey: fb.iconKey } : {}) })
-      .where(eq(resolutions.id, resolutionId))
+      .set({ text: clean, ...label })
+      // Only over the wording we started from: asking for a label takes a moment, and a newer edit must win.
+      .where(and(eq(resolutions.id, resolutionId), eq(resolutions.text, resolution.text)))
       .returning({ id: resolutions.id });
-    // The row can vanish if a draft autosave replaced it a moment ago.
+    // The row can also vanish, if a draft autosave replaced it a moment ago.
     if (!updated.length) throw new AppError(409, "changed", "That resolution just changed. Please try again.");
     await tx.insert(events).values({
       boardId: board.id,
@@ -236,7 +254,7 @@ export async function editText(ctx: Ctx, viewer: Viewer, resolutionId: string, t
       detail: resolution.text,
     });
   });
-  return { text: clean, shortLabel: fb.shortLabel, iconKey: fb.iconKey };
+  return { text: clean, ...label };
 }
 
 

@@ -13,18 +13,47 @@ const HELP: Record<Diff, string> = {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 type Draft = { texts: Record<Diff, string[]>; theme: string };
+const toBody = (boardId: string, draft: Draft) => ({
+  boardId,
+  theme: draft.theme,
+  items: DIFFS.flatMap((d) => draft.texts[d].filter((t) => t.trim()).map((text) => ({ text: text.trim(), difficulty: d }))),
+});
+/** What a draft says, whatever order its lines are in. */
+const print = (theme: string, items: { text: string; difficulty: Diff }[]) =>
+  JSON.stringify([theme, ...items.map((i) => `${i.difficulty} ${i.text}`).sort()]);
+
 /**
  * Typing the server hasn't confirmed yet, by board. It outlives this screen: someone who leaves and
  * comes straight back starts from here, not from a server copy that may be a save behind.
+ * `failed` means its last save didn't get through.
  */
-const unsaved = new Map<string, Draft>();
+const unsaved = new Map<string, { draft: Draft; url: string; failed: boolean }>();
+/** Versions of each board this tab has loaded or sent. Any other version was written somewhere else, and is newer. */
+const known = new Map<string, Set<string>>();
+const know = (id: string, version: string) => known.set(id, (known.get(id) ?? new Set()).add(version));
+/** Unsaved typing to start from, unless the board has been changed on another device since. */
+function restore({ board, resolutions }: MyBoard): Draft | undefined {
+  const version = print(board.theme, resolutions);
+  if (unsaved.has(board.id) && !known.get(board.id)?.has(version)) unsaved.delete(board.id);
+  know(board.id, version);
+  return unsaved.get(board.id)?.draft;
+}
+// Closing the tab: send whatever hasn't landed. It can't wait its turn, and it may be from a screen just left.
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    for (const [id, { draft, url, failed }] of unsaved) {
+      if (!failed) fetch(url, { method: "PUT", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(toBody(id, draft)) }).catch(() => {});
+    }
+  });
+}
 /** The last save sent for each board. Saves go one at a time, so an older one can't land last. */
 const sending = new Map<string, Promise<unknown>>();
 
 /** Draft screen: 8 easy, 8 medium, 8 hard, a color, then shuffle and lock. Saves as you type. */
 export function Entry({ groupId, initial, onLocked }: { groupId: string; initial: MyBoard; onLocked: () => void }) {
   const id = initial.board.id;
-  const [restored] = useState(() => unsaved.get(id));
+  const url = `/api/groups/${groupId}/board`;
+  const [restored] = useState(() => restore(initial));
   const [texts, setTexts] = useState<Record<Diff, string[]>>(() => {
     if (restored) return restored.texts;
     const t = { easy: [], medium: [], hard: [] } as Record<Diff, string[]>;
@@ -45,31 +74,30 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
   const latest = useRef<Draft>({ texts, theme });
   useEffect(() => {
     latest.current = { texts, theme };
-    if (dirty.current) unsaved.set(id, latest.current);
-  }, [id, texts, theme]);
-  const url = `/api/groups/${groupId}/board`;
-  const payload = (draft: Draft) => ({
-    theme: draft.theme,
-    items: DIFFS.flatMap((d) => draft.texts[d].filter((t) => t.trim()).map((text) => ({ text, difficulty: d }))),
-  });
+    if (dirty.current) unsaved.set(id, { draft: latest.current, url, failed: false });
+  }, [id, url, texts, theme]);
   /** Resolves "ok" when the save landed, "locked" if the board is already locked. One at a time. */
   const save = (): Promise<"ok" | "locked" | "failed"> => {
     dirty.current = false;
     setSaved("saving");
     const draft = latest.current;
-    const confirmed = () => {
-      if (unsaved.get(id) === draft) unsaved.delete(id);
-    };
+    const body = toBody(id, draft);
+    know(id, print(body.theme, body.items));
+    const mine = () => (unsaved.get(id)?.draft === draft ? unsaved.get(id) : undefined);
     const run: Promise<"ok" | "locked" | "failed"> = (sending.get(id) ?? Promise.resolve()).then(() =>
-      api(url, { method: "PUT", body: payload(draft) }).then(
+      api(url, { method: "PUT", body }).then(
         () => {
-          confirmed();
+          if (mine()) unsaved.delete(id);
           // Not "saved" yet if a newer save is waiting behind this one.
           setSaved(dirty.current || sending.get(id) !== run ? "unsaved" : "saved");
           return "ok" as const;
         },
         (e) => {
-          if ((e as { code?: string }).code === "locked") return unsaved.delete(id), "locked" as const;
+          const { code } = e as { code?: string };
+          if (code === "locked" || code === "other_board") unsaved.delete(id);
+          if (code === "locked") return "locked" as const;
+          const kept = mine();
+          if (kept) kept.failed = true;
           setSaved("error");
           setErr((e as Error).message);
           return "failed" as const;
@@ -90,14 +118,9 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [texts, theme]);
-  // Leaving with unsaved typing: send it on the way out. A closing tab can't wait its turn.
+  // Leaving with unsaved typing: send it on the way out.
   useEffect(() => {
-    const closing = () => {
-      if (dirty.current) fetch(url, { method: "PUT", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(payload(latest.current)) });
-    };
-    window.addEventListener("pagehide", closing);
     return () => {
-      window.removeEventListener("pagehide", closing);
       if (dirty.current) save();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

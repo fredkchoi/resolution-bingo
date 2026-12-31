@@ -18,11 +18,18 @@ function lastGroup(me: Me): string | undefined {
   return me.groups[0]?.id;
 }
 
+/** Set when a group is picked, so the new page's switcher takes over the focus. */
+let picked = false;
+
 /** For people in several groups: jump to the same page in another one. */
 function GroupSwitcher({ me, current, onGroupPage }: { me: Me; current?: string; onGroupPage: boolean }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const now = me.groups.find((g) => g.id === current);
+  useEffect(() => {
+    if (picked) button.current?.focus();
+    picked = false;
+  }, [current]);
   return (
     <span
       className="switcher"
@@ -42,7 +49,11 @@ function GroupSwitcher({ me, current, onGroupPage }: { me: Me; current?: string;
       {open && (
         <span className="menu" tabIndex={-1}>
           {me.groups.map((g) => (
-            <Link key={g.id} href={`/g/${g.id}${onGroupPage ? "/group" : ""}`} aria-current={g.id === current ? "true" : undefined} onClick={() => (setOpen(false), button.current?.focus())}>
+            <Link key={g.id} href={`/g/${g.id}${onGroupPage ? "/group" : ""}`} aria-current={g.id === current ? "true" : undefined} onClick={() => {
+                setOpen(false);
+                picked = g.id !== current;
+                button.current?.focus();
+              }}>
               {g.name}
             </Link>
           ))}

@@ -1,26 +1,29 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Square } from "@/lib/client";
+import { api, fmtDate, type Square } from "@/lib/client";
 import { CENTER, closestLines, completedLines } from "@/lib/lines";
 import { bingoMessage, Confetti } from "./Confetti";
+import { FullCard } from "./FullCard";
 import { Icon } from "./Icon";
 
 const DIFF = { easy: 1, medium: 2, hard: 3 } as const;
 
 /**
  * A locked board: grid or list, the "closest to bingo" hint, and the tick sheet.
- * `canEdit` is false when looking at someone else's board.
+ * `canEdit` is false when looking at someone else's board, unless you're the site admin. `mine` says whose it is.
  */
 export function Board({
   squares: initial,
   ownerName,
   canEdit,
+  mine,
   defaultList,
   side,
 }: {
   squares: Square[];
   ownerName: string;
   canEdit: boolean;
+  mine: boolean;
   defaultList: boolean;
   side?: React.ReactNode;
 }) {
@@ -35,20 +38,44 @@ export function Board({
   const [open, setOpen] = useState<Square | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [party, setParty] = useState<{ n: number; text: string } | null>(null);
+  const [finale, setFinale] = useState(false);
   const [partyId, setPartyId] = useState(0); // new key per celebration, so the animation restarts
   const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  // Squares with a change on its way. One being saved never holds up the others.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const mark = (id: string, on: boolean) =>
+    setBusy((all) => {
+      const next = new Set(all);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  /** The square on screen now: a slow answer for another one must not touch the sheet. */
+  const openNow = useRef<string | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // While the full-card dialog is up, Escape closes that and leaves the sheet under it alone.
+  const finaleNow = useRef(false);
+  useEffect(() => {
+    finaleNow.current = finale;
+  }, [finale]);
+
   const openId = open?.id;
+  useEffect(() => {
+    openNow.current = openId ?? null;
+  }, [openId]);
+  const fail = (sq: Square, e: unknown) => {
+    if (openNow.current === sq.id) setErr((e as Error).message);
+    else setErr(`"${sq.text}": ${(e as Error).message}`);
+  };
   // Dialog manners: focus moves in, Escape closes, focus returns to the square.
   useEffect(() => {
     if (!openId) return;
     sheetRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !finaleNow.current && setOpen(null);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
@@ -74,37 +101,44 @@ export function Board({
   const hintSet = new Set(next && next.missing.length <= 2 ? next.missing : []);
 
   async function setDone(sq: Square, value: boolean) {
-    if (busy) return;
-    setBusy(true);
+    if (busy.has(sq.id)) return;
+    mark(sq.id, true);
     setErr(null);
     try {
-      const r = await api<{ newBingos: number }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
+      const r = await api<{ newBingos: number; full: boolean }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
       setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, completedAt: value ? new Date().toISOString() : null } : s)));
-      setOpen(null);
-      if (value) {
+      setOpen((o) => (o?.id === sq.id ? null : o));
+      if (r.full) {
+        // The other ticks may have come from another device, so fill in any this one hasn't seen.
+        setSquares((all) => all.map((s) => (s.completedAt ? s : { ...s, completedAt: new Date().toISOString() })));
+        setParty(null);
+        setFinale(true);
+      } else if (value) {
         setParty({ n: r.newBingos > 0 ? 2 : 1, text: r.newBingos > 0 ? bingoMessage(r.newBingos) : "Ticked off. Nice work." });
         setPartyId((n) => n + 1);
         clearTimeout(timer.current);
         timer.current = setTimeout(() => setParty(null), 2600);
       }
     } catch (e) {
-      setErr((e as Error).message);
+      fail(sq, e);
     }
-    setBusy(false);
+    mark(sq.id, false);
   }
   async function saveText(sq: Square) {
-    if (editing === null || busy) return;
-    setBusy(true);
+    if (editing === null || busy.has(sq.id)) return;
+    mark(sq.id, true);
+    setErr(null);
     try {
       const r = await api<{ text: string; shortLabel: string; iconKey: string }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { text: editing } });
-      const next = { ...sq, text: r.text, shortLabel: r.shortLabel, iconKey: r.iconKey };
-      setSquares((all) => all.map((s) => (s.id === sq.id ? next : s)));
-      setOpen(next);
-      setEditing(null);
+      setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, ...r } : s)));
+      if (openNow.current === sq.id) {
+        setOpen((o) => (o?.id === sq.id ? { ...o, ...r } : o));
+        setEditing(null);
+      }
     } catch (e) {
-      setErr((e as Error).message);
+      fail(sq, e);
     }
-    setBusy(false);
+    mark(sq.id, false);
   }
 
   const helps = (pos: number | null) => {
@@ -192,6 +226,14 @@ export function Board({
         )}
       </div>
       <div className="board-side">
+        {done === 24 && (
+          <div className="card stack" style={{ gap: "0.375rem", background: "var(--gold)", borderColor: "var(--gold)" }}>
+            <span className="eyebrow" style={{ color: "var(--ink)" }}>Full card</span>
+            <strong style={{ fontSize: "1.0625rem", lineHeight: 1.3, textWrap: "balance" }}>
+              {mine ? "You" : ownerName} finished all 24 resolutions on {fmtDate(squares.reduce((last, s) => (s.completedAt! > last ? s.completedAt! : last), ""))}.
+            </strong>
+          </div>
+        )}
         {next && done < 24 && (
           <div className="card stack" style={{ gap: "0.375rem" }}>
             <span className="eyebrow" style={{ color: "var(--link)" }}>Closest to bingo</span>
@@ -224,7 +266,7 @@ export function Board({
             ) : (
               <label className="field">
                 Wording
-                <input value={editing} maxLength={140} onChange={(e) => setEditing(e.target.value)} autoFocus />
+                <input value={editing} maxLength={140} readOnly={busy.has(open.id)} onChange={(e) => setEditing(e.target.value)} autoFocus />
               </label>
             )}
             {err && <p className="error" role="alert">{err}</p>}
@@ -233,21 +275,30 @@ export function Board({
             )}
             {canEdit && editing === null && (
               <>
-                <button className="btn primary big" data-autofocus="" disabled={busy} onClick={() => setDone(open, !open.completedAt)}>
+                <button className="btn primary big" data-autofocus="" disabled={busy.has(open.id)} onClick={() => setDone(open, !open.completedAt)}>
                   {open.completedAt ? "Undo: not done yet" : <><Icon name="check" size={22} /> I did it</>}
                 </button>
-                <button className="btn text" onClick={() => setEditing(open.text)}>Fix the wording</button>
+                <button className="btn text" disabled={busy.has(open.id)} onClick={() => setEditing(open.text)}>Fix the wording</button>
               </>
             )}
             {canEdit && editing !== null && (
               <div className="row">
-                <button className="btn grow" onClick={() => setEditing(null)}>Cancel</button>
-                <button className="btn primary grow" onClick={() => saveText(open)} disabled={busy || !editing.trim()}>Save</button>
+                <button className="btn grow" onClick={() => setEditing(null)} disabled={busy.has(open.id)}>Cancel</button>
+                <button className={`btn primary grow${busy.has(open.id) ? " busy" : ""}`} onClick={() => saveText(open)} disabled={busy.has(open.id) || !editing.trim()} aria-busy={busy.has(open.id)}>
+                  {busy.has(open.id) ? <><span className="spinner" aria-hidden="true" /> Saving</> : "Save"}
+                </button>
               </div>
             )}
             {!canEdit && <p className="muted">{open.completedAt ? "Done." : "Not done yet."}</p>}
           </div>
         </div>
+      )}
+      {finale && (
+        <FullCard
+          text={`${mine ? "You" : ownerName} did all 24 resolutions, and every single line is a bingo.`}
+          button={mine ? "See my finished board" : "See the finished board"}
+          onClose={() => (setFinale(false), openerRef.current?.focus())}
+        />
       )}
       {party && (
         <>

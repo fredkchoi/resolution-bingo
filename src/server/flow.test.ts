@@ -276,9 +276,32 @@ describe("boards", () => {
     await setDone(t.ctx, anthea, at(14).id, false);
     expect((await setDone(t.ctx, anthea, at(14).id, true)).newBingos).toBe(1);
 
+    // The last square finishes the card, once.
+    const rest = resolutions.filter((r) => ![10, 11, 13, 14].includes(r.position!));
+    for (const [i, r] of rest.entries()) expect((await setDone(t.ctx, anthea, r.id, true)).full).toBe(i === rest.length - 1);
+    expect((await setDone(t.ctx, anthea, at(0).id, true)).full).toBe(false); // repeat is a no-op
+    expect((await setDone(t.ctx, anthea, at(0).id, false)).full).toBe(false);
+
     await editText(t.ctx, anthea, at(0).id, "  Better wording  ");
     const after = await getMyBoard(t.ctx, anthea, group.id);
     expect(after.resolutions.find((r) => r.id === at(0).id)).toMatchObject({ text: "Better wording", position: 0 });
+
+    // A reworded square gets its label the same way as at lock; if Claude is down, the basic one.
+    t.ctx.labelSquares = async (texts) => texts.map(() => ({ shortLabel: "From Claude", iconKey: "bike" }));
+    expect(await editText(t.ctx, anthea, at(0).id, "Ride to work")).toEqual({ text: "Ride to work", shortLabel: "From Claude", iconKey: "bike" });
+    t.ctx.labelSquares = async () => { throw new Error("down"); };
+    expect(await editText(t.ctx, anthea, at(0).id, "Run a marathon")).toEqual({ text: "Run a marathon", shortLabel: "Run marathon", iconKey: "stopwatch" });
+
+    // A slow older edit can't land on top of a newer one.
+    let release = () => {};
+    t.ctx.labelSquares = (texts) => new Promise((r) => (release = () => r(texts.map(() => ({ shortLabel: "Slow", iconKey: "bike" })))));
+    const slow = editText(t.ctx, anthea, at(0).id, "Host a brunch");
+    await expect.poll(() => String(release)).toContain("r(");
+    t.ctx.labelSquares = async (texts) => texts.map(() => ({ shortLabel: "Fast\u0000", iconKey: "dinner" }));
+    await editText(t.ctx, anthea, at(0).id, "Host a picnic");
+    release();
+    await expect(slow).rejects.toThrow("just changed");
+    expect((await getMyBoard(t.ctx, anthea, group.id)).resolutions.find((r) => r.id === at(0).id)).toMatchObject({ text: "Host a picnic", shortLabel: "Fast" });
 
     // Fred is site admin, so he may; a plain member of another board may not.
     await joinGroup(t.ctx, { inviteCode: (await getGroupView(t.ctx, fred, group.id)).group.inviteCode!, person: { name: "Mom", email: "mom@example.com" } });

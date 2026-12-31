@@ -13,6 +13,7 @@ const draft = z.object({
     .array(z.object({ text: z.string(), difficulty: z.enum(["easy", "medium", "hard"]) }))
     .max(24),
   theme: z.string().optional(),
+  boardId: z.string().optional(),
 });
 
 /** Autosave the draft. */

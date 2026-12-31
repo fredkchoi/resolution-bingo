@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { api, endOfDay, MAX_DAY } from "@/lib/client";
+import { api, endOfDay, MAX_DAY, MIN_DAY } from "@/lib/client";
 import { BusyButton } from "./BusyButton";
 
 type Result = { groupId: string; groupName: string; emailSent: boolean | null };
@@ -53,7 +53,7 @@ export function CreateGroup({ onCreated }: { onCreated: () => void }) {
       <label className="field">Group name<input required maxLength={80} placeholder="The Smiths, Book club" value={f.groupName} onChange={set("groupName")} /></label>
       <div className="row" style={{ alignItems: "flex-end" }}>
         <label className="field grow">Year<input type="number" required min={2026} max={2100} value={f.year} onChange={set("year")} style={{ width: "100%" }} /></label>
-        <label className="field grow">Resolutions due by (optional)<input type="date" max={MAX_DAY} value={f.deadline} onChange={set("deadline")} style={{ width: "100%" }} /></label>
+        <label className="field grow">Resolutions due by (optional)<input type="date" min={MIN_DAY} max={MAX_DAY} value={f.deadline} onChange={set("deadline")} style={{ width: "100%" }} /></label>
       </div>
       <fieldset className="choices">
         <legend>Who runs it?</legend>

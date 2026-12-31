@@ -17,9 +17,9 @@ describe("renderEmail", () => {
   it("puts the link on the button and in the plain-text version", () => {
     const url = "https://x.test/api/auth/verify?token=abc&amp;x=1";
     const links = [...out.html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => ({ href: m[1], label: m[2] }));
-    // The button and the copy-paste fallback are checked separately.
-    expect(links.find((l) => l.label === "Sign in")?.href).toBe(url);
-    expect(links.find((l) => l.label === url)?.href).toBe(url);
+    expect(links).toEqual([{ href: url, label: "Sign in" }, { href: url, label: "Use this link instead" }]);
+    // The address itself is never on screen, so a screenshot of the email can't give it away.
+    expect(out.html.replace(/<[^>]*>/g, "")).not.toContain("token=");
     expect(out.text).toContain("Sign in: https://x.test/api/auth/verify?token=abc&x=1");
   });
 });

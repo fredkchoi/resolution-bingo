@@ -49,7 +49,7 @@ boards, resolutions, login_tokens, sessions, events.
 ## Phases
 
 1. **Usable board:** groups, invites, sign-in, resolution entry, shuffle, board
-   and list views, tick/untick, celebration, themes, large text, admin dashboard.
+   and list views, tick/untick, celebration (with its own moment for a full card), themes, large text, admin dashboard.
 2. **Social:** tick emails, icon agent, group page polish.
 3. **Extras:** monthly email, "view as", profile photos.
 
