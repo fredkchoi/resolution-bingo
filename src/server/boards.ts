@@ -41,9 +41,13 @@ export async function saveDraft(
   ctx: Ctx,
   viewer: Viewer,
   groupId: string,
-  input: { items: DraftItem[]; theme?: string },
+  input: { items: DraftItem[]; theme?: string; boardId?: string },
 ) {
   const { board } = await getMyBoard(ctx, viewer, groupId);
+  // A tab left open after someone else signed in would otherwise save one person's draft onto another's board.
+  if (input.boardId && input.boardId !== board.id) {
+    throw new AppError(409, "other_board", "Someone else is signed in on this browser now. Reload the page to continue.");
+  }
   if (input.theme && !THEMES.includes(input.theme as Theme)) {
     throw new AppError(400, "bad_theme", "Unknown color theme.");
   }

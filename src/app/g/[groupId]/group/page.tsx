@@ -4,16 +4,17 @@ import { use, useState } from "react";
 import { Avatar } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
 import { Skeleton } from "@/components/Skeleton";
-import { api, endOfDay, fmtDate, fmtDue, localDay, MAX_DAY, useApi, type GroupView } from "@/lib/client";
+import { api, endOfDay, fmtDate, fmtDue, localDay, MAX_DAY, MIN_DAY, useApi, type GroupView } from "@/lib/client";
 import { CENTER, completedLines } from "@/lib/lines";
 import { themeColor } from "@/lib/themes";
 
 function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
   const gid = view.group.id;
   const [msg, setMsg] = useState<string | null>(null);
-  // Null until someone types here, so the box follows the group's date when another admin moves it.
-  const [typed, setTyped] = useState<string | null>(null);
-  const date = typed ?? (view.season.deadline ? localDay(view.season.deadline) : "");
+  // What's typed counts only until the group's date changes, by this Save or by another admin.
+  const [typed, setTyped] = useState<{ value: string; half: boolean; over: string | null } | null>(null);
+  const current = typed?.over === view.season.deadline ? typed : null;
+  const date = current?.value ?? (view.season.deadline ? localDay(view.season.deadline) : "");
   const end = endOfDay(date);
   // A date past the group's own can also be given to just one person.
   const later = end && view.season.deadline && end > view.season.deadline ? end : null;
@@ -38,8 +39,8 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
       <label className="field">
         Due date for everyone (optional)
         <span className="row">
-          <input type="date" className="grow" max={MAX_DAY} value={date} onChange={(e) => setTyped(e.target.value)} />
-          <button className="btn" disabled={end === view.season.deadline || Boolean(date && !end)} onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: end } }), end ? `Due date is now ${fmtDate(end)}.` : "Due date removed.")}>Save</button>
+          <input type="date" className="grow" min={MIN_DAY} max={MAX_DAY} value={date} onChange={(e) => setTyped({ value: e.target.value, half: e.target.validity.badInput, over: view.season.deadline })} onBlur={(e) => e.target.validity.badInput && setTyped({ value: "", half: true, over: view.season.deadline })} />
+          <button className="btn" disabled={end === view.season.deadline || Boolean(date && !end) || Boolean(current?.half)} onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: end } }), end ? `Due date is now ${fmtDate(end)}.` : "Due date removed.")}>Save</button>
         </span>
       </label>
       <div className="stack" style={{ gap: "0.375rem" }}>
