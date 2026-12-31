@@ -51,5 +51,5 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
 }
 
 export default function Page() {
-  return <Shell active="me">{(me, reload) => <Settings me={me} reload={reload} />}</Shell>;
+  return <Shell>{(me, reload) => <Settings me={me} reload={reload} />}</Shell>;
 }

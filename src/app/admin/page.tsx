@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { CreateGroup } from "@/components/CreateGroup";
 import { Shell } from "@/components/Shell";
+import { Skeleton } from "@/components/Skeleton";
 import { api, fmtDate, useApi, type GroupView } from "@/lib/client";
 
 type Overview = { groups: GroupView[]; groupLinks: { id: string; note: string | null; usedAt: string | null; expiresAt: string }[] };
@@ -12,13 +13,14 @@ function Dashboard() {
   const [note, setNote] = useState("");
   const [link, setLink] = useState<string | null>(null);
   if (error) return <main className="page narrow"><p className="error">{error.message}</p></main>;
-  if (!data) return <main className="page" aria-busy="true" />;
+  if (!data) return <Skeleton />;
   const people = data.groups.reduce((n, g) => n + g.members.length, 0);
   const locked = data.groups.reduce((n, g) => n + g.members.filter((m) => m.board?.status === "locked").length, 0);
   return (
     <main className="page">
       <h1>Admin</h1>
-      <span className="muted">Only you see this. {data.groups.length} {data.groups.length === 1 ? "group" : "groups"} · {people} people · {locked} boards locked.</span>
+      <span className="muted">Only you see this. {data.groups.length} {data.groups.length === 1 ? "group" : "groups"} · {people} {people === 1 ? "person" : "people"} · {locked} {locked === 1 ? "board" : "boards"} locked.</span>
+      <div className="admin-forms">
       <CreateGroup onCreated={reload} />
       <div className="card dashed stack" style={{ maxWidth: "36rem" }}>
         <strong>Or let someone else set one up</strong>
@@ -35,10 +37,11 @@ function Dashboard() {
           <span className="muted">Links so far: {data.groupLinks.map((l) => `${l.note ?? "no note"} (${l.usedAt ? "used" : `unused, expires ${fmtDate(l.expiresAt)}`})`).join("; ")}</span>
         )}
       </div>
+      </div>
       {data.groups.map((g) => (
         <section key={g.group.id} className="stack">
           <h2 style={{ fontSize: "1.5rem" }}>{g.group.name} · {g.season.year}</h2>
-          <span className="muted">Deadline {fmtDate(g.season.deadline)}</span>
+          <span className="muted">{g.season.deadline ? `Due ${fmtDate(g.season.deadline)}` : "No due date"}</span>
           <div className="scroll-x">
             <table>
               <thead><tr><th>Person</th><th>Role</th><th>Board</th><th>Progress</th><th></th></tr></thead>
@@ -62,5 +65,5 @@ function Dashboard() {
 }
 
 export default function Page() {
-  return <Shell active="admin">{(me) => (me.isSiteAdmin ? <Dashboard /> : <main className="page narrow"><p className="error">Site admin only.</p></main>)}</Shell>;
+  return <Shell>{(me) => (me.isSiteAdmin ? <Dashboard /> : <main className="page narrow"><p className="error">Site admin only.</p></main>)}</Shell>;
 }

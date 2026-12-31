@@ -77,7 +77,7 @@ export async function setTheme(ctx: Ctx, viewer: Viewer, groupId: string, theme:
   await ctx.db.update(boards).set({ theme }).where(eq(boards.id, board.id));
 }
 
-/** Shuffle and lock. Needs all 24 resolutions and must be before the deadline (or an extension). */
+/** Shuffle and lock. Needs all 24 resolutions and must be before the deadline (or an extension), if there is one. */
 export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
   const { board: mine, season } = await getMyBoard(ctx, viewer, groupId);
   await ctx.db.transaction(async (tx) => {
@@ -86,10 +86,10 @@ export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
     if (board.status !== "draft") throw new AppError(409, "locked", "This board is already locked.");
     // A personal extension can only ever add time.
     const deadline =
-      board.deadlineOverride && board.deadlineOverride > season.deadline
+      season.deadline && board.deadlineOverride && board.deadlineOverride > season.deadline
         ? board.deadlineOverride
         : season.deadline;
-    if (ctx.now() > deadline && !viewer.actor.isSiteAdmin) {
+    if (deadline && ctx.now() > deadline && !viewer.actor.isSiteAdmin) {
       throw new AppError(403, "past_deadline", "The deadline has passed. Ask your group admin for more time.");
     }
     const items = await tx.select().from(resolutions).where(eq(resolutions.boardId, board.id));

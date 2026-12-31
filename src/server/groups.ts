@@ -64,12 +64,12 @@ export async function createGroupLink(ctx: Ctx, viewer: Viewer, note?: string): 
   return `${ctx.appUrl}/new-group?token=${token}`;
 }
 
-type GroupInput = { groupName: string; year: number; deadline: Date };
+type GroupInput = { groupName: string; year: number; deadline: Date | null };
 
 function checkGroupInput(ctx: Ctx, input: GroupInput): string {
   const groupName = input.groupName.trim();
   if (!groupName) throw new AppError(400, "name_required", "Please name the group.");
-  if (input.deadline <= ctx.now()) {
+  if (input.deadline && input.deadline <= ctx.now()) {
     throw new AppError(400, "bad_deadline", "The deadline must be in the future.");
   }
   return groupName;
@@ -152,7 +152,7 @@ export async function setRole(
 /** Use a create-a-group link. The person becomes the group admin and is emailed a sign-in link. */
 export async function createGroup(
   ctx: Ctx,
-  input: { token: string; groupName: string; admin: Person; year: number; deadline: Date },
+  input: { token: string; groupName: string; admin: Person; year: number; deadline: Date | null },
 ) {
   const groupName = checkGroupInput(ctx, input);
   const result = await ctx.db.transaction(async (tx) => {
@@ -232,8 +232,8 @@ export async function currentSeason(ctx: Ctx, groupId: string) {
   return season;
 }
 
-/** Group admin: move the entry deadline for the current season. */
-export async function setDeadline(ctx: Ctx, viewer: Viewer, groupId: string, deadline: Date) {
+/** Group admin: move the entry deadline for the current season, or remove it with null. */
+export async function setDeadline(ctx: Ctx, viewer: Viewer, groupId: string, deadline: Date | null) {
   await requireGroupAdmin(ctx, viewer, groupId);
   const season = await currentSeason(ctx, groupId);
   await ctx.db.update(seasons).set({ deadline }).where(eq(seasons.id, season.id));
@@ -275,7 +275,7 @@ export async function openSeason(
   viewer: Viewer,
   groupId: string,
   year: number,
-  deadline: Date,
+  deadline: Date | null,
 ) {
   await requireGroupAdmin(ctx, viewer, groupId);
   const [season] = await ctx.db

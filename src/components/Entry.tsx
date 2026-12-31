@@ -88,8 +88,10 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
 
   const count = (d: Diff) => texts[d].filter((t) => t.trim()).length;
   const total = DIFFS.reduce((n, d) => n + count(d), 0);
-  const deadline = initial.board.deadlineOverride && initial.board.deadlineOverride > initial.season.deadline ? initial.board.deadlineOverride : initial.season.deadline;
-  const late = new Date(deadline) < new Date();
+  const { deadlineOverride } = initial.board;
+  const group = initial.season.deadline;
+  const deadline = group && deadlineOverride && deadlineOverride > group ? deadlineOverride : group;
+  const late = Boolean(deadline && new Date(deadline) < new Date());
 
   async function lock() {
     setLocking(true);
@@ -116,7 +118,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
       <span className="eyebrow">{initial.season.year}</span>
       <h1>Your 24 resolutions</h1>
       <p className="note">
-        {late ? "The deadline has passed. Ask your group admin for more time." : `Due ${fmtDate(deadline)}. Saved as you type, so you can come back.`}
+        {late ? "The deadline has passed. Ask your group admin for more time." : `${deadline ? `Due ${fmtDate(deadline)}. ` : ""}Saved as you type, so you can come back. Your game starts when you lock your board.`}
       </p>
       <div className="tabs" role="group" aria-label="Difficulty">
         {DIFFS.map((d) => (

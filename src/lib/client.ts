@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -7,28 +7,64 @@ export class ApiError extends Error {
   }
 }
 
+/** Last answer per path, so moving between pages shows content at once and refreshes behind it. */
+const cache = new Map<string, unknown>();
+/** Goes up on every change we send; an answer requested before a change may already be out of date. */
+let changes = 0;
+
 export async function api<T = unknown>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
-  const res = await fetch(path, {
-    method: init?.method ?? (init?.body !== undefined ? "POST" : "GET"),
-    headers: init?.body !== undefined ? { "content-type": "application/json" } : undefined,
-    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.message ?? "Something went wrong.");
-  return data as T;
+  const method = init?.method ?? (init?.body !== undefined ? "POST" : "GET");
+  try {
+    const res = await fetch(path, {
+      method,
+      headers: init?.body !== undefined ? { "content-type": "application/json" } : undefined,
+      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.message ?? "Something went wrong.");
+    return data as T;
+  } finally {
+    if (method !== "GET") {
+      changes++;
+      // Who you are stays, so the menu doesn't flicker; it refreshes on the next page anyway.
+      for (const key of cache.keys()) if (key !== "/api/me") cache.delete(key);
+    }
+  }
 }
 
-/** Load JSON on mount; `reload` refetches. `error.status === 401` means signed out. */
-export function useApi<T>(path: string | null) {
-  const [data, setData] = useState<T | null>(null);
+/** The last answer for a path, if there is one. */
+export const cached = <T,>(path: string) => (cache.get(path) as T | undefined) ?? null;
+
+/**
+ * Load JSON on mount, showing the last answer meanwhile. `reload` refetches.
+ * `error.status === 401` means signed out. `keep` says which answers may be reused.
+ */
+export function useApi<T>(path: string | null, keep: (data: T) => boolean = () => true) {
+  const [data, setData] = useState<T | null>(() => (path ? cached<T>(path) : null));
   const [error, setError] = useState<ApiError | null>(null);
   const [n, setN] = useState(0);
+  const keepRef = useRef(keep);
   useEffect(() => {
     if (!path) return;
     let live = true;
+    const at = changes;
     api<T>(path)
-      .then((d) => live && (setData(d), setError(null)))
-      .catch((e) => live && setError(e));
+      .then((d) => {
+        // Something changed while this was on its way: ask again rather than show the old answer.
+        if (at !== changes) {
+          if (live) setN((x) => x + 1);
+          return;
+        }
+        if (keepRef.current(d)) cache.set(path, d);
+        if (live) {
+          setData(d);
+          setError(null);
+        }
+      })
+      .catch((e) => {
+        if (e.status === 401) cache.clear();
+        if (live) setError(e);
+      });
     return () => {
       live = false;
     };
@@ -54,7 +90,7 @@ export type Me = {
 };
 export type GroupView = {
   group: { id: string; name: string; inviteCode?: string };
-  season: { id: string; year: number; deadline: string };
+  season: { id: string; year: number; deadline: string | null };
   myRole: "admin" | "member" | null;
   myMembershipId: string | null;
   members: {
@@ -69,7 +105,7 @@ export type GroupView = {
 };
 export type MyBoard = {
   board: { id: string; status: "draft" | "locked"; theme: string; deadlineOverride: string | null };
-  season: { year: number; deadline: string };
+  season: { year: number; deadline: string | null };
   resolutions: Square[];
 };
 
@@ -79,8 +115,10 @@ export const localDay = (iso: string) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
+/** End of a YYYY-MM-DD day in the viewer's time zone, or null for an empty date input. */
+export const endOfDay = (d: string) => (d ? new Date(`${d}T23:59:00`).toISOString() : null);
 export const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  new Date(iso).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
 
 const noop = () => () => {};
 /** A query-string value from the address bar (null while rendering on the server). */

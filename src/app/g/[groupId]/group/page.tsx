@@ -3,14 +3,18 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { Avatar } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
-import { api, fmtDate, localDay, useApi, type GroupView } from "@/lib/client";
+import { Skeleton } from "@/components/Skeleton";
+import { api, endOfDay, fmtDate, localDay, useApi, type GroupView } from "@/lib/client";
 import { CENTER, completedLines } from "@/lib/lines";
 import { themeColor } from "@/lib/themes";
 
 function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
   const gid = view.group.id;
   const [msg, setMsg] = useState<string | null>(null);
-  const [date, setDate] = useState(localDay(view.season.deadline));
+  const [date, setDate] = useState(view.season.deadline ? localDay(view.season.deadline) : "");
+  const end = endOfDay(date);
+  // A date past the group's own can also be given to just one person.
+  const later = end && view.season.deadline && end > view.season.deadline ? end : null;
   const link = typeof window !== "undefined" ? `${window.location.origin}/join/${view.group.inviteCode}` : "";
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
@@ -21,20 +25,19 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
       setMsg((e as Error).message);
     }
   };
-  const endOfDay = (d: string) => new Date(`${d}T23:59:00`).toISOString();
   return (
     <div className="card dashed stack">
       <strong>Group admin</strong>
-      <span className="muted">Only group admins see this. Entry deadline: {fmtDate(view.season.deadline)}.</span>
+      <span className="muted">Only group admins see this. {view.season.deadline ? `Resolutions are due ${fmtDate(view.season.deadline)}.` : "There's no due date."} Each person&rsquo;s game starts when they lock their own board.</span>
       <div className="row wrap">
         <button className="btn primary" onClick={() => navigator.clipboard.writeText(link).then(() => setMsg("Invite link copied."))}>Copy invite link</button>
         <button className="btn" onClick={() => confirm("Replace the invite link? The old one will stop working.") && run(() => api(`/api/groups/${gid}/invite`, { method: "POST", body: {} }), "New invite link ready. Copy it again.")}>Replace link</button>
       </div>
       <label className="field">
-        Deadline for everyone
+        Due date for everyone (optional)
         <span className="row">
           <input type="date" className="grow" value={date} onChange={(e) => setDate(e.target.value)} />
-          <button className="btn" disabled={!date} onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: endOfDay(date) } }), "Deadline updated.")}>Save</button>
+          <button className="btn" disabled={end === view.season.deadline} onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: end } }), end ? `Due date is now ${fmtDate(end)}.` : "Due date removed.")}>Save</button>
         </span>
       </label>
       <div className="stack" style={{ gap: "0.375rem" }}>
@@ -42,18 +45,16 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
           <div key={m.membershipId} className="row between wrap">
             <span>{m.name}{m.role === "admin" && <span className="muted"> · admin</span>}</span>
             <span className="row wrap">
-              {m.board?.status !== "locked" && (
+              {m.board?.status !== "locked" && later && (
                 <button
                   className="btn text"
-                  disabled={!date || endOfDay(date) <= view.season.deadline}
-                  title="Pick a date later than the group deadline first"
-                  onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: endOfDay(date), membershipId: m.membershipId } }), `${m.name} now has until ${fmtDate(endOfDay(date))}.`)}
+                  onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: later, membershipId: m.membershipId } }), `${m.name} now has until ${fmtDate(later)}.`)}
                 >
-                  Give until date above
+                  Give until {fmtDate(later)}
                 </button>
               )}
               {m.role === "member" ? (
-                <button className="btn text" onClick={() => confirm(`Make ${m.name} an admin? They'll be able to invite and remove people and change the deadline.`) && run(() => api(`/api/groups/${gid}/members/${m.membershipId}`, { method: "PATCH", body: { role: "admin" } }), `${m.name} is now an admin.`)}>Make admin</button>
+                <button className="btn text" onClick={() => confirm(`Make ${m.name} an admin? They'll be able to invite and remove people and change the due date.`) && run(() => api(`/api/groups/${gid}/members/${m.membershipId}`, { method: "PATCH", body: { role: "admin" } }), `${m.name} is now an admin.`)}>Make admin</button>
               ) : (
                 view.members.filter((x) => x.role === "admin").length > 1 && (
                   <button className="btn text" onClick={() => confirm(`Make ${m.name} a regular member?`) && run(() => api(`/api/groups/${gid}/members/${m.membershipId}`, { method: "PATCH", body: { role: "member" } }), `${m.name} is now a regular member.`)}>Make regular member</button>
@@ -75,14 +76,16 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
   );
 }
 
-function Family({ groupId }: { groupId: string }) {
+function Group({ groupId }: { groupId: string }) {
   const { data, error, reload } = useApi<GroupView>(`/api/groups/${groupId}`);
   if (error) return <main className="page narrow"><p className="error">{error.message}</p></main>;
-  if (!data) return <main className="page" aria-busy="true" />;
+  if (!data) return <Skeleton />;
   return (
-    <main className="page narrow">
+    <main className="page">
       <span className="eyebrow">{data.season.year} · {data.members.length} {data.members.length === 1 ? "person" : "people"}</span>
       <h1>{data.group.name}</h1>
+      <div className="group-layout">
+      <div className="group-boards">
       {data.members.map((m) => {
         const color = themeColor(m.board?.theme);
         const sq = m.board?.squares ?? [];
@@ -112,12 +115,14 @@ function Family({ groupId }: { groupId: string }) {
           </Link>
         );
       })}
+      </div>
       {data.group.inviteCode && <AdminPanel view={data} reload={reload} />}
+      </div>
     </main>
   );
 }
 
 export default function Page({ params }: { params: Promise<{ groupId: string }> }) {
   const { groupId } = use(params);
-  return <Shell groupId={groupId} active="family">{() => <Family groupId={groupId} />}</Shell>;
+  return <Shell>{() => <Group groupId={groupId} />}</Shell>;
 }

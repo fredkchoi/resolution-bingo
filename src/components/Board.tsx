@@ -25,6 +25,12 @@ export function Board({
   side?: React.ReactNode;
 }) {
   const [squares, setSquares] = useState(initial);
+  const [seen, setSeen] = useState(initial);
+  if (initial !== seen) {
+    // Fresh data arrived behind what was already on screen.
+    setSeen(initial);
+    setSquares(initial);
+  }
   const [view, setView] = useState<"grid" | "list">(defaultList ? "list" : "grid");
   const [open, setOpen] = useState<Square | null>(null);
   const [editing, setEditing] = useState<string | null>(null);

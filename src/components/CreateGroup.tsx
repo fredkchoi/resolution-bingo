@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { api } from "@/lib/client";
+import { api, endOfDay } from "@/lib/client";
 import { BusyButton } from "./BusyButton";
 
 type Result = { groupId: string; groupName: string; emailSent: boolean | null };
@@ -33,7 +33,7 @@ export function CreateGroup({ onCreated }: { onCreated: () => void }) {
         body: {
           groupName: f.groupName,
           year: Number(f.year),
-          deadline: new Date(`${f.deadline}T23:59:00`).toISOString(),
+          deadline: endOfDay(f.deadline),
           admin: who === "other" ? { name: f.name, email: f.email } : undefined,
           join,
         },
@@ -51,9 +51,9 @@ export function CreateGroup({ onCreated }: { onCreated: () => void }) {
     <form className="card stack" style={{ maxWidth: "36rem" }} onSubmit={submit}>
       <h2 style={{ fontSize: "1.375rem" }}>Create a group</h2>
       <label className="field">Group name<input required maxLength={80} placeholder="The Smith family" value={f.groupName} onChange={set("groupName")} /></label>
-      <div className="row" style={{ alignItems: "flex-start" }}>
+      <div className="row" style={{ alignItems: "flex-end" }}>
         <label className="field grow">Year<input type="number" required min={2026} max={2100} value={f.year} onChange={set("year")} style={{ width: "100%" }} /></label>
-        <label className="field grow">Resolutions due by<input type="date" required value={f.deadline} onChange={set("deadline")} style={{ width: "100%" }} /></label>
+        <label className="field grow">Resolutions due by (optional)<input type="date" value={f.deadline} onChange={set("deadline")} style={{ width: "100%" }} /></label>
       </div>
       <fieldset className="choices">
         <legend>Who runs it?</legend>
@@ -65,7 +65,7 @@ export function CreateGroup({ onCreated }: { onCreated: () => void }) {
           <label className="field">Their name<input required maxLength={80} value={f.name} onChange={set("name")} autoComplete="off" /></label>
           <label className="field">Their email<input type="email" required value={f.email} onChange={set("email")} autoComplete="off" /></label>
           <label className="row"><input type="checkbox" className="check" checked={join} onChange={(e) => setJoin(e.target.checked)} /> I&rsquo;m playing in this group too</label>
-          <span className="muted" style={{ fontSize: "0.9375rem" }}>They&rsquo;ll get an email with a sign-in link, and can invite people and set the deadline.</span>
+          <span className="muted" style={{ fontSize: "0.9375rem" }}>They&rsquo;ll get an email with a sign-in link, and can invite people and set or change the due date.</span>
         </>
       )}
       {err && <p className="error" role="alert">{err}</p>}
@@ -75,7 +75,7 @@ export function CreateGroup({ onCreated }: { onCreated: () => void }) {
           {done.groupName} is ready.{" "}
           {done.emailSent === true && `We've emailed ${done.admin} a sign-in link. `}
           {done.emailSent === false && `The email to ${done.admin} didn't send, so ask them to request a sign-in link on the home page. `}
-          <Link href={`/g/${done.groupId}/family`}>Open it to get the invite link</Link>
+          <Link href={`/g/${done.groupId}/group`}>Open it to get the invite link</Link>
         </p>
       )}
     </form>

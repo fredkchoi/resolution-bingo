@@ -317,3 +317,19 @@ describe("creating a group directly", () => {
     await expect(setRole(t.ctx, anthea, group.id, await id("Anthea"), "member")).rejects.toThrow("needs an admin");
   });
 });
+
+describe("no due date", () => {
+  it("lets people lock whenever they like, and the admin can add or remove one later", async () => {
+    const { fred, anthea } = await setup();
+    const { group } = await createGroupDirectly(t.ctx, fred, { groupName: "Friends", year: 2027, deadline: null, admin: { name: "Anthea", email: "anthea@example.com" }, join: true });
+    t.setNow(new Date("2027-06-01T12:00:00Z"));
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    expect((await lockBoard(t.ctx, anthea, group.id)).board.status).toBe("locked");
+    const fredAsMember = { ...fred, actor: { ...fred.actor, isSiteAdmin: false } };
+    await saveDraft(t.ctx, fredAsMember, group.id, { items: full });
+    await setDeadline(t.ctx, anthea, group.id, new Date("2027-05-01T00:00:00Z"));
+    await expect(lockBoard(t.ctx, fredAsMember, group.id)).rejects.toThrow("deadline has passed");
+    await setDeadline(t.ctx, anthea, group.id, null);
+    expect((await lockBoard(t.ctx, fredAsMember, group.id)).board.status).toBe("locked");
+  });
+});
