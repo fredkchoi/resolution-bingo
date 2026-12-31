@@ -4,6 +4,7 @@ import { editText, getMyBoard, lockBoard, saveDraft, setDone, setTheme, type Dra
 import {
   adminOverview,
   createGroup,
+  createGroupDirectly,
   createGroupLink,
   extendDeadlineFor,
   getGroupView,
@@ -14,6 +15,7 @@ import {
   restoreMember,
   rotateInviteCode,
   setDeadline,
+  setRole,
 } from "./groups";
 import { testCtx } from "./testing";
 
@@ -146,7 +148,7 @@ describe("groups", () => {
     const view = await getGroupView(t.ctx, fred, group.id);
     const m = view.members.find((x) => x.name === "Anthea")!;
     const me = view.members.find((x) => x.name === "Fred")!;
-    await expect(removeMember(t.ctx, fred, group.id, me.membershipId)).rejects.toThrow("can't be removed");
+    await expect(removeMember(t.ctx, fred, group.id, me.membershipId)).rejects.toThrow("regular member before removing");
     await removeMember(t.ctx, fred, group.id, m.membershipId);
 
     await expect(getGroupView(t.ctx, anthea, group.id)).rejects.toThrow("not in this group");
@@ -272,5 +274,46 @@ describe("boards", () => {
     const mom = await signIn("mom@example.com");
     await expect(setDone(t.ctx, mom, at(0).id, true)).rejects.toThrow("not your board");
     await expect(editText(t.ctx, mom, at(0).id, "hacked")).rejects.toThrow("not your board");
+  });
+});
+
+describe("creating a group directly", () => {
+  const input = { groupName: "Friends", year: 2027, deadline };
+
+  it("works for the site admin only, run by themselves", async () => {
+    const { fred, anthea } = await setup();
+    await expect(createGroupDirectly(t.ctx, anthea, { ...input, join: true })).rejects.toThrow("Site admin only");
+    const mails = t.outbox.length;
+    const { group, emailSent } = await createGroupDirectly(t.ctx, fred, { ...input, join: false });
+    expect(emailSent).toBeNull();
+    expect(t.outbox).toHaveLength(mails);
+    const view = await getGroupView(t.ctx, fred, group.id);
+    expect(view.members).toHaveLength(1);
+    expect(view.myRole).toBe("admin");
+  });
+
+  it("can put someone else in charge, with or without the site admin playing", async () => {
+    const { fred } = await setup();
+    const admin = { name: "Anthea", email: "Anthea@Example.com" };
+    const a = await createGroupDirectly(t.ctx, fred, { ...input, admin, join: true });
+    expect(t.outbox.at(-1)).toMatchObject({ to: "anthea@example.com", subject: "You're running Friends on Resolution Bingo" });
+    const anthea = await signIn("anthea@example.com");
+    const view = await getGroupView(t.ctx, anthea, a.group.id);
+    expect(view.myRole).toBe("admin");
+    expect(view.group.inviteCode).toBeTruthy();
+    expect(view.members.map((m) => [m.name, m.role]).sort()).toEqual([["Anthea", "admin"], ["Fred", "member"]]);
+    const b = await createGroupDirectly(t.ctx, fred, { ...input, admin, join: false });
+    expect((await getGroupView(t.ctx, anthea, b.group.id)).members).toHaveLength(1);
+  });
+
+  it("changes roles but never leaves a group without an admin", async () => {
+    const { fred, anthea, group } = await setup();
+    const id = async (n: string) => (await getGroupView(t.ctx, fred, group.id)).members.find((m) => m.name === n)!.membershipId;
+    await expect(setRole(t.ctx, anthea, group.id, await id("Anthea"), "admin")).rejects.toThrow("Group admin only");
+    await expect(setRole(t.ctx, fred, group.id, await id("Fred"), "member")).rejects.toThrow("needs an admin");
+    await setRole(t.ctx, fred, group.id, await id("Anthea"), "admin");
+    await setRole(t.ctx, anthea, group.id, await id("Fred"), "member");
+    expect((await getGroupView(t.ctx, anthea, group.id)).myRole).toBe("admin");
+    await expect(setRole(t.ctx, anthea, group.id, await id("Anthea"), "member")).rejects.toThrow("needs an admin");
   });
 });

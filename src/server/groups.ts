@@ -8,7 +8,7 @@ import {
   seasons,
   users,
 } from "@/db/schema";
-import { sendSignInEmail, type User, type Viewer } from "./auth";
+import { sendRunGroupEmail, sendSignInEmail, type User, type Viewer } from "./auth";
 import { AppError, normalizeEmail, type Ctx } from "./context";
 import { GROUP_LINK_TTL, hashToken, newToken } from "./tokens";
 
@@ -64,16 +64,97 @@ export async function createGroupLink(ctx: Ctx, viewer: Viewer, note?: string): 
   return `${ctx.appUrl}/new-group?token=${token}`;
 }
 
-/** Use a create-a-group link. The person becomes the group admin and is emailed a sign-in link. */
-export async function createGroup(
-  ctx: Ctx,
-  input: { token: string; groupName: string; admin: Person; year: number; deadline: Date },
-) {
+type GroupInput = { groupName: string; year: number; deadline: Date };
+
+function checkGroupInput(ctx: Ctx, input: GroupInput): string {
   const groupName = input.groupName.trim();
   if (!groupName) throw new AppError(400, "name_required", "Please name the group.");
   if (input.deadline <= ctx.now()) {
     throw new AppError(400, "bad_deadline", "The deadline must be in the future.");
   }
+  return groupName;
+}
+
+/** The group, its admin and its first season. Call inside a transaction. */
+async function insertGroup(ctx: Ctx, input: GroupInput, adminUserId: string) {
+  const [group] = await ctx.db
+    .insert(groups)
+    .values({ name: input.groupName, inviteCode: newToken(12) })
+    .returning();
+  await ctx.db.insert(memberships).values({ groupId: group.id, userId: adminUserId, role: "admin" });
+  const [season] = await ctx.db
+    .insert(seasons)
+    .values({ groupId: group.id, year: input.year, deadline: input.deadline })
+    .returning();
+  return { group, season };
+}
+
+/**
+ * Site admin: create a group directly, run by themselves or by someone else. Someone else is
+ * emailed a sign-in link; `join` says whether the site admin plays in that group too.
+ */
+export async function createGroupDirectly(
+  ctx: Ctx,
+  viewer: Viewer,
+  input: GroupInput & { admin?: Person; join: boolean },
+) {
+  if (!viewer.actor.isSiteAdmin) throw new AppError(403, "forbidden", "Site admin only.");
+  const groupName = checkGroupInput(ctx, input);
+  const me = viewer.actor;
+  const { group, admin } = await ctx.db.transaction(async (tx) => {
+    const t = { ...ctx, db: tx as unknown as Ctx["db"] };
+    const admin = input.admin ? await findOrCreateUser(t, input.admin) : me;
+    const { group } = await insertGroup(t, { ...input, groupName }, admin.id);
+    if (admin.id !== me.id && input.join) {
+      await tx.insert(memberships).values({ groupId: group.id, userId: me.id });
+    }
+    return { group, admin };
+  });
+  if (admin.id === me.id) return { group, emailSent: null };
+  let emailSent = true;
+  try {
+    await sendRunGroupEmail(ctx, admin, me.name, group.name);
+  } catch (err) {
+    console.error("group admin email failed", err);
+    emailSent = false;
+  }
+  return { group, emailSent };
+}
+
+/** Group admin: make someone an admin too, or a regular member again. There is always at least one admin. */
+export async function setRole(
+  ctx: Ctx,
+  viewer: Viewer,
+  groupId: string,
+  membershipId: string,
+  role: "admin" | "member",
+) {
+  await requireGroupAdmin(ctx, viewer, groupId);
+  await ctx.db.transaction(async (tx) => {
+    const t = { ...ctx, db: tx as unknown as Ctx["db"] };
+    // One role change per group at a time, so two admins can't both step down at once.
+    await tx.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId)).for("update");
+    const m = await loadMember(t, groupId, membershipId);
+    if (m.removedAt) throw new AppError(409, "removed", "Add this person back to the group first.");
+    if (role === "member" && m.role === "admin") {
+      const admins = await tx
+        .select({ id: memberships.id })
+        .from(memberships)
+        .where(and(eq(memberships.groupId, groupId), eq(memberships.role, "admin"), isNull(memberships.removedAt)));
+      if (admins.length < 2) {
+        throw new AppError(409, "last_admin", "A group needs an admin. Make someone else an admin first.");
+      }
+    }
+    await tx.update(memberships).set({ role }).where(eq(memberships.id, m.id));
+  });
+}
+
+/** Use a create-a-group link. The person becomes the group admin and is emailed a sign-in link. */
+export async function createGroup(
+  ctx: Ctx,
+  input: { token: string; groupName: string; admin: Person; year: number; deadline: Date },
+) {
+  const groupName = checkGroupInput(ctx, input);
   const result = await ctx.db.transaction(async (tx) => {
     const t = { ...ctx, db: tx as unknown as Ctx["db"] };
     // Claim the link first, atomically, so it can only ever make one group.
@@ -90,15 +171,7 @@ export async function createGroup(
       .returning();
     if (!link) throw new AppError(403, "bad_link", "This link has been used or has expired.");
     const user = await findOrCreateUser(t, input.admin, true);
-    const [group] = await tx
-      .insert(groups)
-      .values({ name: groupName, inviteCode: newToken(12) })
-      .returning();
-    await tx.insert(memberships).values({ groupId: group.id, userId: user.id, role: "admin" });
-    const [season] = await tx
-      .insert(seasons)
-      .values({ groupId: group.id, year: input.year, deadline: input.deadline })
-      .returning();
+    const { group, season } = await insertGroup(t, { ...input, groupName }, user.id);
     await tx
       .update(groupCreateLinks)
       .set({ usedByGroupId: group.id })
@@ -228,7 +301,7 @@ export async function removeMember(ctx: Ctx, viewer: Viewer, groupId: string, me
   await requireGroupAdmin(ctx, viewer, groupId);
   const m = await loadMember(ctx, groupId, membershipId);
   if (m.role === "admin") {
-    throw new AppError(409, "is_admin", "A group admin can't be removed.");
+    throw new AppError(409, "is_admin", "Make this person a regular member before removing them.");
   }
   await ctx.db.update(memberships).set({ removedAt: ctx.now() }).where(eq(memberships.id, m.id));
 }

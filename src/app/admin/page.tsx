@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { CreateGroup } from "@/components/CreateGroup";
 import { Shell } from "@/components/Shell";
 import { api, fmtDate, useApi, type GroupView } from "@/lib/client";
 
@@ -18,8 +19,9 @@ function Dashboard() {
     <main className="page">
       <h1>Admin</h1>
       <span className="muted">Only you see this. {data.groups.length} {data.groups.length === 1 ? "group" : "groups"} · {people} people · {locked} boards locked.</span>
+      <CreateGroup onCreated={reload} />
       <div className="card dashed stack" style={{ maxWidth: "36rem" }}>
-        <strong>Let someone start a group</strong>
+        <strong>Or let someone else set one up</strong>
         <span className="muted">Makes a one-time link, valid for 30 days. Whoever uses it becomes that group&rsquo;s admin.</span>
         <label className="field">Who is it for? (optional)<input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} /></label>
         <button className="btn primary" onClick={async () => { const r = await api<{ url: string }>("/api/admin/group-links", { body: { note: note || undefined } }); setLink(r.url); reload(); }}>Make a create-a-group link</button>

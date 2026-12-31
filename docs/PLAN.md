@@ -16,7 +16,7 @@ of people; a second group is possible but unlikely.
 | Placement | Server shuffles once at lock. Every row, column and diagonal gets at least 1 easy and at most 2 hard (`src/lib/shuffle.ts`) |
 | After lock | Wording and board color can change; position and difficulty cannot. Site admin can override |
 | Icons | Agent with two tools: search the icon library, or draw a family-friendly icon when nothing fits. Output is sanitized; a default icon is the fallback |
-| Tick emails | Sent to the group 10 minutes after a tick; unticking inside that window cancels it |
+| Tick emails | Sent to the group 10 minutes after a tick; unticking inside that window cancels it. Settings just say an email follows; right after ticking, the app says others will hear shortly and offers Undo |
 | Monthly email | 1st of the month: progress, lines closest to bingo, easy goals still open |
 | Layout | One responsive layout with grid and list views; per-user large-text setting |
 
@@ -25,7 +25,8 @@ of people; a second group is possible but unlikely.
 - **Site admin (Fred):** admin dashboard listing every group, member and board;
   creates one-time "create a group" links; can "view as" any user (banner shown,
   changes logged).
-- **Group admin:** uses a create-a-group link, shares the invite link, removes
+- **Group admin:** named by the site admin when creating the group, or uses a create-a-group link;
+  can make other members admins; shares the invite link, removes
   members (they lose access; their past boards are kept), sets and extends the entry deadline, opens next year's season.
 - **Member:** fills in and ticks their own board; sees other boards in the group.
 

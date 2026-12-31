@@ -39,6 +39,21 @@ export async function sendSignInEmail(ctx: Ctx, user: User): Promise<void> {
   await ctx.sendMail({ to: user.email, subject: "Your Resolution Bingo sign-in link", text, html });
 }
 
+/** Tell someone the site admin has put them in charge of a new group. */
+export async function sendRunGroupEmail(ctx: Ctx, user: User, from: string, groupName: string): Promise<void> {
+  const { html, text } = renderEmail({
+    preview: `${from} started a bingo and put you in charge.`,
+    heading: `You're running ${groupName}`,
+    paragraphs: [
+      `${from} started a New Year's resolution bingo called ${groupName} and made you its admin.`,
+      "Sign in to write your own 24 resolutions, invite everyone else, and set the date they're due.",
+    ],
+    button: { label: "Open Resolution Bingo", url: await issueSignInLink(ctx, user.id) },
+    footnote: "This link signs you in and is personal to you, so please don't forward this email.",
+  });
+  await ctx.sendMail({ to: user.email, subject: `You're running ${groupName} on Resolution Bingo`, text, html });
+}
+
 /**
  * "Email me a link" from the sign-in page. Unknown emails get no email and no
  * error, so the page never reveals who has an account. A site admin's email is

@@ -38,10 +38,10 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
         </span>
       </label>
       <div className="stack" style={{ gap: "0.375rem" }}>
-        {view.members.filter((m) => m.role !== "admin").map((m) => (
+        {view.members.map((m) => (
           <div key={m.membershipId} className="row between wrap">
-            <span>{m.name}</span>
-            <span className="row">
+            <span>{m.name}{m.role === "admin" && <span className="muted"> · admin</span>}</span>
+            <span className="row wrap">
               {m.board?.status !== "locked" && (
                 <button
                   className="btn text"
@@ -52,7 +52,14 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
                   Give until date above
                 </button>
               )}
-              <button className="btn text" onClick={() => confirm(`Remove ${m.name} from the group? Their board is kept and you can add them back.`) && run(() => api(`/api/groups/${gid}/members/${m.membershipId}`, { method: "DELETE" }), `${m.name} removed.`)}>Remove</button>
+              {m.role === "member" ? (
+                <button className="btn text" onClick={() => confirm(`Make ${m.name} an admin? They'll be able to invite and remove people and change the deadline.`) && run(() => api(`/api/groups/${gid}/members/${m.membershipId}`, { method: "PATCH", body: { role: "admin" } }), `${m.name} is now an admin.`)}>Make admin</button>
+              ) : (
+                view.members.filter((x) => x.role === "admin").length > 1 && (
+                  <button className="btn text" onClick={() => confirm(`Make ${m.name} a regular member?`) && run(() => api(`/api/groups/${gid}/members/${m.membershipId}`, { method: "PATCH", body: { role: "member" } }), `${m.name} is now a regular member.`)}>Make regular member</button>
+                )
+              )}
+              {m.role === "member" && <button className="btn text" onClick={() => confirm(`Remove ${m.name} from the group? Their board is kept and you can add them back.`) && run(() => api(`/api/groups/${gid}/members/${m.membershipId}`, { method: "DELETE" }), `${m.name} removed.`)}>Remove</button>}
             </span>
           </div>
         ))}
