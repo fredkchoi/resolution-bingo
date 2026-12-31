@@ -3,14 +3,14 @@
   "buildCommand": "if [ \"$VERCEL_ENV\" = \"production\" ]; then npm run db:migrate; fi && npm run build",
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/(.*)",
       "has": [
         {
           "type": "host",
           "value": "resolution-bingo-omega\\.vercel\\.app"
         }
       ],
-      "destination": "https://resolutionbingo.vercel.app/:path*",
+      "destination": "https://resolutionbingo.vercel.app/$1",
       "permanent": false
     }
   ]
