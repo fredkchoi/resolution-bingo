@@ -12,7 +12,7 @@ const SAMPLE_DONE = [0, 6, 7, 16, 18, 21];
 const SAMPLE: [string, string][] = [
   ["Host a dinner", "dinner"], ["Read 12 books", "books"], ["New job", "briefcase"], ["Grow herbs", "plant"], ["Morning walks", "sun"],
   ["Save for a trip", "car"], ["Visit family", "ticket"], ["Climb a peak", "mountain"], ["Read the news", "news"], ["Learn Spanish", "speech"],
-  ["Cook a roast", "pot"], ["Volunteer", "heart"], ["Birthday", "star"], ["Fly somewhere", "plane"], ["Build a gadget", "chip"],
+  ["Cook a roast", "pot"], ["Volunteer", "heart"], ["Birthday", "star"], ["Fly abroad", "plane"], ["Build a gadget", "chip"],
   ["Ship a project", "code"], ["Run a 10K", "flag"], ["Beat my 5K", "stopwatch"], ["Play golf", "golf"], ["Start investing", "chart"],
   ["Tidy weekly", "sparkle"], ["Lift weights", "dumbbell"], ["Wear sunscreen", "drop"], ["Plan my weeks", "calendar"], ["Buy a suit", "hanger"],
 ];
@@ -199,7 +199,7 @@ export function Landing() {
             <div className="grid">
               {SAMPLE.map(([label, icon], i) =>
                 i === CENTER ? (
-                  <div key={i} className="tile center"><Icon name="star" /><span className="label" style={{ display: "block" }}>Birthday</span></div>
+                  <div key={i} className="tile center"><Icon name="star" /><span className="label">Birthday</span></div>
                 ) : (
                   <button
                     key={i}
@@ -208,7 +208,7 @@ export function Landing() {
                     onClick={(e) => toggle(i, e.currentTarget)}
                   >
                     <Icon name={icon} />
-                    <span className="label" style={{ display: "block" }}>{label}</span>
+                    <span className="label">{label}</span>
                   </button>
                 ),
               )}
@@ -231,7 +231,7 @@ export function Landing() {
       </main>
       {finale && (
         <FullCard
-          text="That's what finishing all 24 looks like. Now picture it with your own."
+          text="That’s what finishing all 24 looks like. Now picture it with your own."
           button="Start the sample again"
           onClose={() => (setFinale(false), lastTap.current?.focus())}
           onButton={() => (setFinale(false), setDone(SAMPLE_DONE), lastTap.current?.focus())}

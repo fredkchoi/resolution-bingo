@@ -120,7 +120,7 @@ async function labelsFor(ctx: Ctx, texts: string[]) {
     const labels = await ctx.labelSquares(texts);
     if (labels.length !== texts.length) throw new Error("label count mismatch");
     return labels.map((l, i) => ({
-      shortLabel: (l.shortLabel.trim() || fallback[i].shortLabel).slice(0, 24),
+      shortLabel: l.shortLabel.replace(/\p{C}/gu, "").trim().slice(0, 24) || fallback[i].shortLabel,
       iconKey: Object.hasOwn(ICONS, l.iconKey) ? l.iconKey : fallback[i].iconKey,
     }));
   } catch (err) {
@@ -227,9 +227,10 @@ export async function editText(ctx: Ctx, viewer: Viewer, resolutionId: string, t
     const updated = await tx
       .update(resolutions)
       .set({ text: clean, ...label })
-      .where(eq(resolutions.id, resolutionId))
+      // Only over the wording we started from: asking for a label takes a moment, and a newer edit must win.
+      .where(and(eq(resolutions.id, resolutionId), eq(resolutions.text, resolution.text)))
       .returning({ id: resolutions.id });
-    // The row can vanish if a draft autosave replaced it a moment ago.
+    // The row can also vanish, if a draft autosave replaced it a moment ago.
     if (!updated.length) throw new AppError(409, "changed", "That resolution just changed. Please try again.");
     await tx.insert(events).values({
       boardId: board.id,

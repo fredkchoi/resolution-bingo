@@ -78,7 +78,7 @@ ${paragraphs}
 </td></tr>
 <tr><td style="padding:4px 24px 8px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td align="center" style="background:#171923;border-radius:999px;">
+<td align="center" style="background:#171923;border-radius:999px;mso-padding-alt:16px 20px;">
 <a href="${esc(c.button.url)}" style="display:block;padding:16px 20px;text-align:center;font-family:${SANS};font-size:17px;line-height:20px;font-weight:700;color:#FFFFFF;text-decoration:none;">${esc(c.button.label)}</a>
 </td></tr></table>
 </td></tr>

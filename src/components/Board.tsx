@@ -39,13 +39,35 @@ export function Board({
   const [finale, setFinale] = useState(false);
   const [partyId, setPartyId] = useState(0); // new key per celebration, so the animation restarts
   const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  // Squares with a change on its way. One being saved never holds up the others.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const mark = (id: string, on: boolean) =>
+    setBusy((all) => {
+      const next = new Set(all);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  /** The square on screen now: a slow answer for another one must not touch the sheet. */
+  const openNow = useRef<string | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  const latest = useRef(squares);
+  useEffect(() => {
+    latest.current = squares;
+  }, [squares]);
+
   const openId = open?.id;
+  useEffect(() => {
+    openNow.current = openId ?? null;
+  }, [openId]);
+  const fail = (sq: Square, e: unknown) => {
+    if (openNow.current === sq.id) setErr((e as Error).message);
+    else if (!openNow.current) setErr(`"${sq.text}": ${(e as Error).message}`);
+  };
   // Dialog manners: focus moves in, Escape closes, focus returns to the square.
   useEffect(() => {
     if (!openId) return;
@@ -76,14 +98,14 @@ export function Board({
   const hintSet = new Set(next && next.missing.length <= 2 ? next.missing : []);
 
   async function setDone(sq: Square, value: boolean) {
-    if (busy) return;
-    setBusy(true);
+    if (busy.has(sq.id)) return;
+    mark(sq.id, true);
     setErr(null);
     try {
       const r = await api<{ newBingos: number }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
       setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, completedAt: value ? new Date().toISOString() : null } : s)));
-      setOpen(null);
-      if (value && squares.length === 24 && squares.every((s) => s.id === sq.id || s.completedAt)) {
+      setOpen((o) => (o?.id === sq.id ? null : o));
+      if (value && latest.current.length === 24 && latest.current.every((s) => s.id === sq.id || s.completedAt)) {
         setParty(null);
         setFinale(true);
       } else if (value) {
@@ -93,23 +115,25 @@ export function Board({
         timer.current = setTimeout(() => setParty(null), 2600);
       }
     } catch (e) {
-      setErr((e as Error).message);
+      fail(sq, e);
     }
-    setBusy(false);
+    mark(sq.id, false);
   }
   async function saveText(sq: Square) {
-    if (editing === null || busy) return;
-    setBusy(true);
+    if (editing === null || busy.has(sq.id)) return;
+    mark(sq.id, true);
+    setErr(null);
     try {
       const r = await api<{ text: string; shortLabel: string; iconKey: string }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { text: editing } });
-      const next = { ...sq, text: r.text, shortLabel: r.shortLabel, iconKey: r.iconKey };
-      setSquares((all) => all.map((s) => (s.id === sq.id ? next : s)));
-      setOpen(next);
-      setEditing(null);
+      setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, ...r } : s)));
+      if (openNow.current === sq.id) {
+        setOpen((o) => (o?.id === sq.id ? { ...o, ...r } : o));
+        setEditing(null);
+      }
     } catch (e) {
-      setErr((e as Error).message);
+      fail(sq, e);
     }
-    setBusy(false);
+    mark(sq.id, false);
   }
 
   const helps = (pos: number | null) => {
@@ -237,7 +261,7 @@ export function Board({
             ) : (
               <label className="field">
                 Wording
-                <input value={editing} maxLength={140} onChange={(e) => setEditing(e.target.value)} autoFocus />
+                <input value={editing} maxLength={140} readOnly={busy.has(open.id)} onChange={(e) => setEditing(e.target.value)} autoFocus />
               </label>
             )}
             {err && <p className="error" role="alert">{err}</p>}
@@ -246,17 +270,17 @@ export function Board({
             )}
             {canEdit && editing === null && (
               <>
-                <button className="btn primary big" data-autofocus="" disabled={busy} onClick={() => setDone(open, !open.completedAt)}>
+                <button className="btn primary big" data-autofocus="" disabled={busy.has(open.id)} onClick={() => setDone(open, !open.completedAt)}>
                   {open.completedAt ? "Undo: not done yet" : <><Icon name="check" size={22} /> I did it</>}
                 </button>
-                <button className="btn text" onClick={() => setEditing(open.text)}>Fix the wording</button>
+                <button className="btn text" disabled={busy.has(open.id)} onClick={() => setEditing(open.text)}>Fix the wording</button>
               </>
             )}
             {canEdit && editing !== null && (
               <div className="row">
-                <button className="btn grow" onClick={() => setEditing(null)} disabled={busy}>Cancel</button>
-                <button className={`btn primary grow${busy ? " busy" : ""}`} onClick={() => saveText(open)} disabled={busy || !editing.trim()} aria-busy={busy}>
-                  {busy ? <><span className="spinner" aria-hidden="true" /> Saving</> : "Save"}
+                <button className="btn grow" onClick={() => setEditing(null)} disabled={busy.has(open.id)}>Cancel</button>
+                <button className={`btn primary grow${busy.has(open.id) ? " busy" : ""}`} onClick={() => saveText(open)} disabled={busy.has(open.id) || !editing.trim()} aria-busy={busy.has(open.id)}>
+                  {busy.has(open.id) ? <><span className="spinner" aria-hidden="true" /> Saving</> : "Save"}
                 </button>
               </div>
             )}

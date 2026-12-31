@@ -47,5 +47,6 @@ export async function labelWithClaude(texts: string[]): Promise<{ shortLabel: st
   const raw = block && "text" in block ? block.text : "";
   const parsed = JSON.parse(raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1));
   if (!Array.isArray(parsed) || parsed.length !== texts.length) throw new Error("unexpected label reply");
-  return parsed.map((p) => ({ shortLabel: String(p.shortLabel ?? ""), iconKey: String(p.iconKey ?? "") }));
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return parsed.map((p) => ({ shortLabel: str(p?.shortLabel), iconKey: str(p?.iconKey) }));
 }

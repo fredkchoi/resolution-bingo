@@ -286,6 +286,17 @@ describe("boards", () => {
     t.ctx.labelSquares = async () => { throw new Error("down"); };
     expect(await editText(t.ctx, anthea, at(0).id, "Run a marathon")).toEqual({ text: "Run a marathon", shortLabel: "Run marathon", iconKey: "stopwatch" });
 
+    // A slow older edit can't land on top of a newer one.
+    let release = () => {};
+    t.ctx.labelSquares = (texts) => new Promise((r) => (release = () => r(texts.map(() => ({ shortLabel: "Slow", iconKey: "bike" })))));
+    const slow = editText(t.ctx, anthea, at(0).id, "Host a brunch");
+    await expect.poll(() => String(release)).toContain("r(");
+    t.ctx.labelSquares = async (texts) => texts.map(() => ({ shortLabel: "Fast\u0000", iconKey: "dinner" }));
+    await editText(t.ctx, anthea, at(0).id, "Host a picnic");
+    release();
+    await expect(slow).rejects.toThrow("just changed");
+    expect((await getMyBoard(t.ctx, anthea, group.id)).resolutions.find((r) => r.id === at(0).id)).toMatchObject({ text: "Host a picnic", shortLabel: "Fast" });
+
     // Fred is site admin, so he may; a plain member of another board may not.
     await joinGroup(t.ctx, { inviteCode: (await getGroupView(t.ctx, fred, group.id)).group.inviteCode!, person: { name: "Mom", email: "mom@example.com" } });
     const mom = await signIn("mom@example.com");

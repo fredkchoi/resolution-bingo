@@ -8,6 +8,9 @@ describe("fallbackLabel", () => {
     expect(fallbackLabel("Get one job offer.")).toMatchObject({ shortLabel: "Job offer", iconKey: "briefcase" });
     expect(fallbackLabel("Save $5,000 for a trip, then relax")).toMatchObject({ shortLabel: "Save $5,000" });
     expect(fallbackLabel("Teach Leo to ride his bike")).toMatchObject({ iconKey: "bike" });
+    expect(fallbackLabel("Play golf")).toMatchObject({ iconKey: "golf" });
+    expect(fallbackLabel("Beat my 5K time")).toMatchObject({ iconKey: "stopwatch" });
+    expect(fallbackLabel("Brush up on Spanish")).toMatchObject({ iconKey: "speech" });
     expect(fallbackLabel("???")).toEqual({ shortLabel: "Goal", iconKey: "check" });
   });
 });
