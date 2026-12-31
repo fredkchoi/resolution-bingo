@@ -183,6 +183,12 @@ html[data-large="true"] .toggle button[aria-pressed="true"] { background: var(--
 .switcher select { appearance: none; min-height: 2.5rem; max-width: min(16rem, 46vw); padding: 0 2rem 0 0.875rem; border: 1px solid var(--line); border-radius: 999px; background: #fff; font-weight: 600; font-size: 0.9375rem; text-overflow: ellipsis; cursor: pointer; }
 .switcher svg { position: absolute; right: 0.75rem; pointer-events: none; }
 
+.back { align-self: flex-start; max-width: 100%; min-height: 2.75rem; padding: 0 1.125rem 0 0.875rem; display: inline-flex; align-items: center; gap: 0.5rem; border-radius: 999px; background: var(--tile); color: var(--ink); font-weight: 700; font-size: 0.9375rem; text-decoration: none; transition: background 0.15s; }
+.back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back svg { flex-shrink: 0; transition: transform 0.15s; }
+.back:hover { background: #e3e3d8; }
+.back:hover svg { transform: translateX(-3px); }
+
 /* a board that's still being written */
 .writing { display: flex; flex-wrap: wrap; gap: 2rem 3rem; align-items: center; }
 .writing .grid { flex: 1 1 18rem; max-width: 30rem; }
@@ -209,7 +215,7 @@ html[data-large="true"] .toggle button[aria-pressed="true"] { background: var(--
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 30; overflow: hidden; }
 .confetti i { position: absolute; top: -1rem; width: 0.625rem; height: 1rem; border-radius: 2px; animation: fall linear forwards; }
 @keyframes fall { to { transform: translateY(105vh) rotate(720deg); } }
-@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .progress > div { transition: none; } .spinner { animation-duration: 2.4s; } .skeleton, .skeleton i, .writing .tile.written, .scribble, .pencil { animation: none; } .scribble { stroke-dashoffset: 0; } .signin > .pane { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .progress > div { transition: none; } .spinner { animation-duration: 2.4s; } .skeleton, .skeleton i, .writing .tile.written, .scribble, .pencil { animation: none; } .back:hover svg { transform: none; } .scribble { stroke-dashoffset: 0; } .signin > .pane { transition: none; } }
 
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 0.625rem 0.75rem; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
