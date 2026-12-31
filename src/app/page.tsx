@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
+import { Skeleton } from "@/components/Skeleton";
 import { api, type Me } from "@/lib/client";
 
 /** First visit for an account made from just an email: ask what to call them. */
@@ -41,7 +42,7 @@ function Home({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
     if (only) router.replace(`/g/${only}`);
   }, [only, router]);
   if (needsName) return <NamePrompt onSaved={reloadMe} />;
-  if (only) return <main className="page" aria-busy="true" />;
+  if (only) return <Skeleton />;
   return (
     <main className="page narrow">
       <h1>Hi {me.user.name}</h1>
@@ -50,7 +51,7 @@ function Home({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
       ) : (
         <div className="stack">
           {me.groups.map((g) => (
-            <Link key={g.id} className="btn big" href={`/g/${g.id}`}>{g.name}</Link>
+            <Link key={g.id} className="btn big" href={`/g/${g.id}`}>{g.name}{g.role === "admin" && <span className="muted" style={{ fontWeight: 500 }}>· admin</span>}</Link>
           ))}
         </div>
       )}

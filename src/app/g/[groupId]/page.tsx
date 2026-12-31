@@ -5,14 +5,15 @@ import { Board } from "@/components/Board";
 import { Entry } from "@/components/Entry";
 import { Avatar } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
+import { Skeleton } from "@/components/Skeleton";
 import { api, useApi, type GroupView, type Me, type MyBoard } from "@/lib/client";
 import { THEME_COLORS, themeColor } from "@/lib/themes";
 
 function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
-  const board = useApi<MyBoard>(`/api/groups/${groupId}/board`);
+  const board = useApi<MyBoard>(`/api/groups/${groupId}/board`, (d) => d.board.status === "locked");
   const group = useApi<GroupView>(`/api/groups/${groupId}`);
   if (board.error) return <main className="page narrow"><p className="error">{board.error.message}</p></main>;
-  if (!board.data) return <main className="page" aria-busy="true" />;
+  if (!board.data) return <Skeleton />;
   if (board.data.board.status === "draft") {
     return <Entry groupId={groupId} initial={board.data} onLocked={() => (board.setData(null), board.reload(), group.reload())} />;
   }
@@ -31,8 +32,8 @@ function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
           <>
             <div className="card stack">
               <div className="row between">
-                <strong>Family</strong>
-                <Link href={`/g/${groupId}/family`}>See all boards</Link>
+                <strong>{group.data?.group.name ?? "Group"}</strong>
+                <Link href={`/g/${groupId}/group`}>See all boards</Link>
               </div>
               {others.length === 0 && <span className="muted">Nobody else has joined yet.</span>}
               {others.map((m) => (
@@ -73,5 +74,5 @@ function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
 
 export default function Page({ params }: { params: Promise<{ groupId: string }> }) {
   const { groupId } = use(params);
-  return <Shell groupId={groupId} active="board">{(me) => <MyBoardScreen groupId={groupId} me={me} />}</Shell>;
+  return <Shell>{(me) => <MyBoardScreen groupId={groupId} me={me} />}</Shell>;
 }

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { api, fmtDate, type MyBoard } from "@/lib/client";
+import { api, fmtDue, type MyBoard } from "@/lib/client";
 import { THEME_COLORS } from "@/lib/themes";
 
 type Diff = "easy" | "medium" | "hard";
@@ -12,9 +12,21 @@ const HELP: Record<Diff, string> = {
 };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+type Draft = { texts: Record<Diff, string[]>; theme: string };
+/**
+ * Typing the server hasn't confirmed yet, by board. It outlives this screen: someone who leaves and
+ * comes straight back starts from here, not from a server copy that may be a save behind.
+ */
+const unsaved = new Map<string, Draft>();
+/** The last save sent for each board. Saves go one at a time, so an older one can't land last. */
+const sending = new Map<string, Promise<unknown>>();
+
 /** Draft screen: 8 easy, 8 medium, 8 hard, a color, then shuffle and lock. Saves as you type. */
 export function Entry({ groupId, initial, onLocked }: { groupId: string; initial: MyBoard; onLocked: () => void }) {
+  const id = initial.board.id;
+  const [restored] = useState(() => unsaved.get(id));
   const [texts, setTexts] = useState<Record<Diff, string[]>>(() => {
+    if (restored) return restored.texts;
     const t = { easy: [], medium: [], hard: [] } as Record<Diff, string[]>;
     for (const d of DIFFS) {
       const have = initial.resolutions.filter((r) => r.difficulty === d).map((r) => r.text);
@@ -22,42 +34,49 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
     }
     return t;
   });
-  const [theme, setTheme] = useState(initial.board.theme);
+  const [theme, setTheme] = useState(restored?.theme ?? initial.board.theme);
   const [tab, setTab] = useState<Diff>("easy");
-  const [saved, setSaved] = useState<"saved" | "unsaved" | "saving" | "error">("saved");
+  const [saved, setSaved] = useState<"saved" | "unsaved" | "saving" | "error">(restored ? "unsaved" : "saved");
   const [err, setErr] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [locking, setLocking] = useState(false);
-  const dirty = useRef(false);
-  const inflight = useRef<Promise<unknown>>(Promise.resolve());
+  const dirty = useRef(Boolean(restored));
 
-  const latest = useRef({ texts, theme });
+  const latest = useRef<Draft>({ texts, theme });
   useEffect(() => {
     latest.current = { texts, theme };
-  }, [texts, theme]);
+    if (dirty.current) unsaved.set(id, latest.current);
+  }, [id, texts, theme]);
   const url = `/api/groups/${groupId}/board`;
-  const payload = () => ({
-    theme: latest.current.theme,
-    items: DIFFS.flatMap((d) =>
-      latest.current.texts[d].filter((t) => t.trim()).map((text) => ({ text, difficulty: d })),
-    ),
+  const payload = (draft: Draft) => ({
+    theme: draft.theme,
+    items: DIFFS.flatMap((d) => draft.texts[d].filter((t) => t.trim()).map((text) => ({ text, difficulty: d }))),
   });
   /** Resolves "ok" when the save landed, "locked" if the board is already locked. One at a time. */
   const save = (): Promise<"ok" | "locked" | "failed"> => {
     dirty.current = false;
     setSaved("saving");
-    const run = inflight.current.then(() =>
-      api(url, { method: "PUT", body: payload() }).then(
-        () => (setSaved(dirty.current ? "unsaved" : "saved"), "ok" as const),
+    const draft = latest.current;
+    const confirmed = () => {
+      if (unsaved.get(id) === draft) unsaved.delete(id);
+    };
+    const run: Promise<"ok" | "locked" | "failed"> = (sending.get(id) ?? Promise.resolve()).then(() =>
+      api(url, { method: "PUT", body: payload(draft) }).then(
+        () => {
+          confirmed();
+          // Not "saved" yet if a newer save is waiting behind this one.
+          setSaved(dirty.current || sending.get(id) !== run ? "unsaved" : "saved");
+          return "ok" as const;
+        },
         (e) => {
-          if ((e as { code?: string }).code === "locked") return "locked" as const;
+          if ((e as { code?: string }).code === "locked") return unsaved.delete(id), "locked" as const;
           setSaved("error");
           setErr((e as Error).message);
           return "failed" as const;
         },
       ),
     );
-    inflight.current = run;
+    sending.set(id, run);
     return run;
   };
   const touch = () => {
@@ -71,25 +90,25 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [texts, theme]);
-  // Leaving the screen (or the tab) with unsaved typing: send it on the way out.
+  // Leaving with unsaved typing: send it on the way out. A closing tab can't wait its turn.
   useEffect(() => {
-    const flush = () => {
-      if (!dirty.current) return;
-      dirty.current = false;
-      fetch(url, { method: "PUT", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(payload()) });
+    const closing = () => {
+      if (dirty.current) fetch(url, { method: "PUT", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(payload(latest.current)) });
     };
-    window.addEventListener("pagehide", flush);
+    window.addEventListener("pagehide", closing);
     return () => {
-      window.removeEventListener("pagehide", flush);
-      flush();
+      window.removeEventListener("pagehide", closing);
+      if (dirty.current) save();
     };
-     
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
 
   const count = (d: Diff) => texts[d].filter((t) => t.trim()).length;
   const total = DIFFS.reduce((n, d) => n + count(d), 0);
-  const deadline = initial.board.deadlineOverride && initial.board.deadlineOverride > initial.season.deadline ? initial.board.deadlineOverride : initial.season.deadline;
-  const late = new Date(deadline) < new Date();
+  const { deadlineOverride } = initial.board;
+  const group = initial.season.deadline;
+  const deadline = group && deadlineOverride && deadlineOverride > group ? deadlineOverride : group;
+  const late = Boolean(deadline && new Date(deadline) < new Date());
 
   async function lock() {
     setLocking(true);
@@ -116,7 +135,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
       <span className="eyebrow">{initial.season.year}</span>
       <h1>Your 24 resolutions</h1>
       <p className="note">
-        {late ? "The deadline has passed. Ask your group admin for more time." : `Due ${fmtDate(deadline)}. Saved as you type, so you can come back.`}
+        {late ? "The deadline has passed. Ask your group admin for more time." : `${deadline ? `Due ${fmtDue(deadline)}. ` : ""}Saved as you type, so you can come back. Your game starts when you lock your board.`}
       </p>
       <div className="tabs" role="group" aria-label="Difficulty">
         {DIFFS.map((d) => (

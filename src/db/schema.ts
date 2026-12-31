@@ -97,7 +97,8 @@ export const seasons = pgTable(
       .notNull()
       .references(() => groups.id, { onDelete: "cascade" }),
     year: integer("year").notNull(),
-    deadline: timestamp("deadline", { withTimezone: true }).notNull(),
+    /** Null means no deadline: people lock whenever they are ready. */
+    deadline: timestamp("deadline", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [unique("one_season_per_group_year").on(t.groupId, t.year)],

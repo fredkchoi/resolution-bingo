@@ -1,8 +1,8 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { loginTokens, sessions, users } from "@/db/schema";
 import { AppError, normalizeEmail, type Ctx } from "./context";
-import { nameForEmail, renderEmail } from "./emailTemplate";
-import { hashToken, LOGIN_LINK_TTL, newToken, SESSION_TTL } from "./tokens";
+import { nameForEmail, renderEmail, type EmailContent } from "./emailTemplate";
+import { hashToken, LOGIN_LINK_TTL, newToken, SESSION_TTL, SIGN_IN_EMAIL_GAP } from "./tokens";
 
 export type User = typeof users.$inferSelect;
 
@@ -12,31 +12,54 @@ export function defaultName(email: string): string {
   return local.charAt(0).toUpperCase() + local.slice(1);
 }
 
-/** Create a reusable, year-long sign-in link for a user. Included in every email. */
-export async function issueSignInLink(ctx: Ctx, userId: string): Promise<string> {
+/** Email someone a reusable, year-long sign-in link. Every email carries one. */
+async function mailWithLink(ctx: Ctx, user: User, subject: string, content: (link: string) => EmailContent): Promise<void> {
   const token = newToken();
+  const tokenHash = hashToken(token);
   await ctx.db.insert(loginTokens).values({
-    userId,
-    tokenHash: hashToken(token),
+    userId: user.id,
+    tokenHash,
     createdAt: ctx.now(),
     expiresAt: new Date(ctx.now().getTime() + LOGIN_LINK_TTL),
   });
-  return `${ctx.appUrl}/api/auth/verify?token=${token}`;
+  const { html, text } = renderEmail(content(`${ctx.appUrl}/api/auth/verify?token=${token}`));
+  try {
+    await ctx.sendMail({ to: user.email, subject, text, html });
+  } catch (err) {
+    // Let them ask again right away. The link stays valid (a slow send may still arrive) and still counts toward the hourly limit.
+    await ctx.db
+      .update(loginTokens)
+      .set({ createdAt: new Date(ctx.now().getTime() - SIGN_IN_EMAIL_GAP) })
+      .where(eq(loginTokens.tokenHash, tokenHash));
+    throw err;
+  }
 }
 
 export async function sendSignInEmail(ctx: Ctx, user: User): Promise<void> {
-  const link = await issueSignInLink(ctx, user.id);
   // An account nobody has named yet is greeted without the placeholder made from its email.
   const name = user.nameIsPlaceholder ? null : nameForEmail(user.name);
   const hello = name ? `Hi ${name}` : "Hi there";
-  const { html, text } = renderEmail({
+  await mailWithLink(ctx, user, "Your Resolution Bingo sign-in link", (link) => ({
     preview: "One tap and you're in. No password needed.",
     heading: `${hello}, here's your sign-in link`,
     paragraphs: ["Tap the button to open your bingo card. It signs you in on this device, with no password to remember."],
     button: { label: "Sign in to Resolution Bingo", url: link },
     footnote: "This link is personal to you, so please don't forward this email.",
-  });
-  await ctx.sendMail({ to: user.email, subject: "Your Resolution Bingo sign-in link", text, html });
+  }));
+}
+
+/** Tell someone the site admin has put them in charge of a new group. */
+export async function sendRunGroupEmail(ctx: Ctx, user: User, from: string, groupName: string): Promise<void> {
+  await mailWithLink(ctx, user, `You're running ${groupName} on Resolution Bingo`, (link) => ({
+    preview: `${from} started a bingo and put you in charge.`,
+    heading: `You're running ${groupName}`,
+    paragraphs: [
+      `${from} started a New Year's resolution bingo called ${groupName} and made you its admin.`,
+      "Sign in to write your own 24 resolutions, invite everyone else, and set the date they're due.",
+    ],
+    button: { label: "Open Resolution Bingo", url: link },
+    footnote: "This link signs you in and is personal to you, so please don't forward this email.",
+  }));
 }
 
 /**
@@ -56,7 +79,7 @@ export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
   if (!user) return;
   // At most 5 link emails per person per hour, so nobody can flood an inbox or the Gmail quota.
   const recent = await ctx.db
-    .select({ id: loginTokens.id })
+    .select({ createdAt: loginTokens.createdAt })
     .from(loginTokens)
     .where(
       and(
@@ -65,6 +88,9 @@ export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
       ),
     );
   if (recent.length >= 5) return;
+  // The page's countdown can be skipped by reloading, so the gap is enforced here too.
+  const gapStart = ctx.now().getTime() - SIGN_IN_EMAIL_GAP;
+  if (recent.some((t) => t.createdAt.getTime() > gapStart)) return;
   try {
     await sendSignInEmail(ctx, user);
   } catch (err) {

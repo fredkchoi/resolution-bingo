@@ -4,6 +4,7 @@ import { editText, getMyBoard, lockBoard, saveDraft, setDone, setTheme, type Dra
 import {
   adminOverview,
   createGroup,
+  createGroupDirectly,
   createGroupLink,
   extendDeadlineFor,
   getGroupView,
@@ -14,6 +15,7 @@ import {
   restoreMember,
   rotateInviteCode,
   setDeadline,
+  setRole,
 } from "./groups";
 import { testCtx } from "./testing";
 
@@ -63,6 +65,17 @@ describe("sign-in", () => {
     expect(fred.actor.isSiteAdmin).toBe(true);
   });
 
+  it("lets someone ask again at once when the email failed to send", async () => {
+    await requestSignIn(t.ctx, "fred@example.com");
+    t.setNow(new Date("2027-01-02T12:01:00Z"));
+    const send = t.ctx.sendMail;
+    t.ctx.sendMail = async () => { throw new Error("mail is down"); };
+    await requestSignIn(t.ctx, "fred@example.com");
+    t.ctx.sendMail = send;
+    await requestSignIn(t.ctx, "fred@example.com");
+    expect(t.outbox).toHaveLength(2);
+  });
+
   it("links are reusable until signed out everywhere", async () => {
     await requestSignIn(t.ctx, "fred@example.com");
     const token = t.lastToken("fred@example.com")!;
@@ -72,6 +85,17 @@ describe("sign-in", () => {
     await signOutEverywhere(t.ctx, fred.user.id);
     expect(await getViewer(t.ctx, session)).toBeNull();
     await expect(signInWithToken(t.ctx, token)).rejects.toThrow();
+  });
+});
+
+describe("sign-in gap", () => {
+  it("ignores a second request within seconds, even from a reloaded page", async () => {
+    await requestSignIn(t.ctx, "fred@example.com");
+    await requestSignIn(t.ctx, "fred@example.com");
+    expect(t.outbox).toHaveLength(1);
+    t.setNow(new Date("2027-01-02T12:00:30Z"));
+    await requestSignIn(t.ctx, "fred@example.com");
+    expect(t.outbox).toHaveLength(2);
   });
 });
 
@@ -100,7 +124,10 @@ describe("names", () => {
 
 describe("sign-in limits", () => {
   it("sends at most 5 link emails per person per hour", async () => {
-    for (let i = 0; i < 8; i++) await requestSignIn(t.ctx, "fred@example.com");
+    for (let i = 0; i < 8; i++) {
+      t.setNow(new Date(Date.parse("2027-01-02T12:00:00Z") + i * 30_000));
+      await requestSignIn(t.ctx, "fred@example.com");
+    }
     expect(t.outbox).toHaveLength(5);
     t.setNow(new Date("2027-01-02T13:30:00Z"));
     await requestSignIn(t.ctx, "fred@example.com");
@@ -132,7 +159,7 @@ describe("groups", () => {
     const view = await getGroupView(t.ctx, fred, group.id);
     const m = view.members.find((x) => x.name === "Anthea")!;
     const me = view.members.find((x) => x.name === "Fred")!;
-    await expect(removeMember(t.ctx, fred, group.id, me.membershipId)).rejects.toThrow("can't be removed");
+    await expect(removeMember(t.ctx, fred, group.id, me.membershipId)).rejects.toThrow("regular member before removing");
     await removeMember(t.ctx, fred, group.id, m.membershipId);
 
     await expect(getGroupView(t.ctx, anthea, group.id)).rejects.toThrow("not in this group");
@@ -258,5 +285,62 @@ describe("boards", () => {
     const mom = await signIn("mom@example.com");
     await expect(setDone(t.ctx, mom, at(0).id, true)).rejects.toThrow("not your board");
     await expect(editText(t.ctx, mom, at(0).id, "hacked")).rejects.toThrow("not your board");
+  });
+});
+
+describe("creating a group directly", () => {
+  const input = { groupName: "Friends", year: 2027, deadline };
+
+  it("works for the site admin only, run by themselves", async () => {
+    const { fred, anthea } = await setup();
+    await expect(createGroupDirectly(t.ctx, anthea, { ...input, join: true })).rejects.toThrow("Site admin only");
+    const mails = t.outbox.length;
+    const { group, emailSent } = await createGroupDirectly(t.ctx, fred, { ...input, join: false });
+    expect(emailSent).toBeNull();
+    expect(t.outbox).toHaveLength(mails);
+    const view = await getGroupView(t.ctx, fred, group.id);
+    expect(view.members).toHaveLength(1);
+    expect(view.myRole).toBe("admin");
+  });
+
+  it("can put someone else in charge, with or without the site admin playing", async () => {
+    const { fred } = await setup();
+    const admin = { name: "Anthea", email: "Anthea@Example.com" };
+    const a = await createGroupDirectly(t.ctx, fred, { ...input, admin, join: true });
+    expect(t.outbox.at(-1)).toMatchObject({ to: "anthea@example.com", subject: "You're running Friends on Resolution Bingo" });
+    const anthea = await signIn("anthea@example.com");
+    const view = await getGroupView(t.ctx, anthea, a.group.id);
+    expect(view.myRole).toBe("admin");
+    expect(view.group.inviteCode).toBeTruthy();
+    expect(view.members.map((m) => [m.name, m.role]).sort()).toEqual([["Anthea", "admin"], ["Fred", "member"]]);
+    const b = await createGroupDirectly(t.ctx, fred, { ...input, admin, join: false });
+    expect((await getGroupView(t.ctx, anthea, b.group.id)).members).toHaveLength(1);
+  });
+
+  it("changes roles but never leaves a group without an admin", async () => {
+    const { fred, anthea, group } = await setup();
+    const id = async (n: string) => (await getGroupView(t.ctx, fred, group.id)).members.find((m) => m.name === n)!.membershipId;
+    await expect(setRole(t.ctx, anthea, group.id, await id("Anthea"), "admin")).rejects.toThrow("Group admin only");
+    await expect(setRole(t.ctx, fred, group.id, await id("Fred"), "member")).rejects.toThrow("needs an admin");
+    await setRole(t.ctx, fred, group.id, await id("Anthea"), "admin");
+    await setRole(t.ctx, anthea, group.id, await id("Fred"), "member");
+    expect((await getGroupView(t.ctx, anthea, group.id)).myRole).toBe("admin");
+    await expect(setRole(t.ctx, anthea, group.id, await id("Anthea"), "member")).rejects.toThrow("needs an admin");
+  });
+});
+
+describe("no due date", () => {
+  it("lets people lock whenever they like, and the admin can add or remove one later", async () => {
+    const { fred, anthea } = await setup();
+    const { group } = await createGroupDirectly(t.ctx, fred, { groupName: "Friends", year: 2027, deadline: null, admin: { name: "Anthea", email: "anthea@example.com" }, join: true });
+    t.setNow(new Date("2027-06-01T12:00:00Z"));
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    expect((await lockBoard(t.ctx, anthea, group.id)).board.status).toBe("locked");
+    const fredAsMember = { ...fred, actor: { ...fred.actor, isSiteAdmin: false } };
+    await saveDraft(t.ctx, fredAsMember, group.id, { items: full });
+    await setDeadline(t.ctx, anthea, group.id, new Date("2027-05-01T00:00:00Z"));
+    await expect(lockBoard(t.ctx, fredAsMember, group.id)).rejects.toThrow("deadline has passed");
+    await setDeadline(t.ctx, anthea, group.id, null);
+    expect((await lockBoard(t.ctx, fredAsMember, group.id)).board.status).toBe("locked");
   });
 });

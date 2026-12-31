@@ -40,8 +40,8 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
         </span>
       </label>
       {check("largeText", "Large text", "Bigger type and buttons, and boards open as a list.")}
-      {check("emailOnTicks", "Email me when someone ticks a square", "One email, ten minutes after the tick.")}
-      {check("emailMonthly", "Monthly progress email", "A nudge on the 1st with what's closest to a bingo.")}
+      {check("emailOnTicks", "Email me when someone ticks a square", "Coming soon. A short email when someone finishes a resolution.")}
+      {check("emailMonthly", "Monthly progress email", "Coming soon. A nudge with what's closest to a bingo.")}
       <div className="row wrap">
         <button className="btn" onClick={() => signOut(false)}>Sign out</button>
         <button className="btn" onClick={() => confirm("Sign out on every device and cancel all your emailed sign-in links?") && signOut(true)}>Sign out everywhere</button>
@@ -51,5 +51,5 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
 }
 
 export default function Page() {
-  return <Shell active="me">{(me, reload) => <Settings me={me} reload={reload} />}</Shell>;
+  return <Shell>{(me, reload) => <Settings me={me} reload={reload} />}</Shell>;
 }
