@@ -5,12 +5,19 @@ import { hashToken, LOGIN_LINK_TTL, newToken, SESSION_TTL } from "./tokens";
 
 export type User = typeof users.$inferSelect;
 
+/** Placeholder name for an account made before anyone typed one: "fred@..." becomes "Fred". */
+export function defaultName(email: string): string {
+  const local = email.split("@")[0];
+  return local.charAt(0).toUpperCase() + local.slice(1);
+}
+
 /** Create a reusable, year-long sign-in link for a user. Included in every email. */
 export async function issueSignInLink(ctx: Ctx, userId: string): Promise<string> {
   const token = newToken();
   await ctx.db.insert(loginTokens).values({
     userId,
     tokenHash: hashToken(token),
+    createdAt: ctx.now(),
     expiresAt: new Date(ctx.now().getTime() + LOGIN_LINK_TTL),
   });
   return `${ctx.appUrl}/api/auth/verify?token=${token}`;
@@ -36,10 +43,21 @@ export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
   if (!user && ctx.siteAdminEmails.includes(email)) {
     [user] = await ctx.db
       .insert(users)
-      .values({ email, name: email.split("@")[0], isSiteAdmin: true })
+      .values({ email, name: defaultName(email), nameIsPlaceholder: true, isSiteAdmin: true })
       .returning();
   }
   if (!user) return;
+  // At most 5 link emails per person per hour, so nobody can flood an inbox or the Gmail quota.
+  const recent = await ctx.db
+    .select({ id: loginTokens.id })
+    .from(loginTokens)
+    .where(
+      and(
+        eq(loginTokens.userId, user.id),
+        gt(loginTokens.createdAt, new Date(ctx.now().getTime() - 60 * 60 * 1000)),
+      ),
+    );
+  if (recent.length >= 5) return;
   try {
     await sendSignInEmail(ctx, user);
   } catch (err) {
@@ -100,6 +118,22 @@ export async function getViewer(ctx: Ctx, sessionToken: string | undefined): Pro
     if (target) user = target;
   }
   return { user, actor };
+}
+
+/** Profile and preference changes from the Me page. */
+export async function updateMe(
+  ctx: Ctx,
+  viewer: Viewer,
+  patch: Partial<Pick<User, "name" | "largeText" | "emailOnTicks" | "emailMonthly" | "avatarColor">>,
+) {
+  if (patch.name !== undefined && !patch.name.trim()) {
+    throw new AppError(400, "name_required", "Please enter your name.");
+  }
+  const clean = {
+    ...patch,
+    ...(patch.name !== undefined ? { name: patch.name.trim(), nameIsPlaceholder: false } : {}),
+  };
+  if (Object.keys(clean).length) await ctx.db.update(users).set(clean).where(eq(users.id, viewer.user.id));
 }
 
 export async function signOut(ctx: Ctx, sessionToken: string): Promise<void> {

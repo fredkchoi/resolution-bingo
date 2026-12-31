@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull } from "drizzle-orm";
 import {
   boards,
   groupCreateLinks,
@@ -18,13 +18,37 @@ async function findOrCreateUser(ctx: Ctx, person: Person): Promise<User> {
   const email = normalizeEmail(person.email);
   const name = person.name.trim();
   if (!name) throw new AppError(400, "name_required", "Please enter your name.");
-  const [existing] = await ctx.db.select().from(users).where(eq(users.email, email));
-  if (existing) return existing;
-  const [created] = await ctx.db
+  // Insert-or-ignore then read, so two submissions at once can't collide.
+  await ctx.db
     .insert(users)
     .values({ email, name, isSiteAdmin: ctx.siteAdminEmails.includes(email) })
-    .returning();
-  return created;
+    .onConflictDoNothing();
+  const [user] = await ctx.db.select().from(users).where(eq(users.email, email));
+  // Only an auto-created account that nobody has named yet takes the name just typed.
+  // A real name is never changed from here: this path needs no sign-in.
+  if (user.nameIsPlaceholder) {
+    await ctx.db.update(users).set({ name, nameIsPlaceholder: false }).where(eq(users.id, user.id));
+    return { ...user, name, nameIsPlaceholder: false };
+  }
+  return user;
+}
+
+/** The group or membership already exists by now, so a mail failure must not look like a failed request. */
+async function trySendSignIn(ctx: Ctx, user: User): Promise<boolean> {
+  try {
+    await sendSignInEmail(ctx, user);
+    return true;
+  } catch (err) {
+    console.error("sign-in email failed", err);
+    return false;
+  }
+}
+
+/** What the join page shows before someone fills it in. */
+export async function invitePreview(ctx: Ctx, inviteCode: string) {
+  const [group] = await ctx.db.select().from(groups).where(eq(groups.inviteCode, inviteCode));
+  if (!group) throw new AppError(404, "bad_invite", "This invite link is not valid.");
+  return { groupName: group.name };
 }
 
 /** Site admin: make a one-time link that lets someone create a group. */
@@ -81,8 +105,7 @@ export async function createGroup(
       .where(eq(groupCreateLinks.id, link.id));
     return { group, season, user };
   });
-  await sendSignInEmail(ctx, result.user);
-  return result;
+  return { ...result, emailSent: await trySendSignIn(ctx, result.user) };
 }
 
 /** Join through the group's invite link. Emails the person their sign-in link. */
@@ -102,8 +125,7 @@ export async function joinGroup(ctx: Ctx, input: { inviteCode: string; person: P
     .insert(memberships)
     .values({ groupId: group.id, userId: user.id })
     .onConflictDoNothing();
-  await sendSignInEmail(ctx, user);
-  return { group, user };
+  return { group, user, emailSent: await trySendSignIn(ctx, user) };
 }
 
 export async function getMembership(ctx: Ctx, userId: string, groupId: string) {
@@ -258,6 +280,11 @@ export async function getGroupView(ctx: Ctx, viewer: Viewer, groupId: string) {
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(and(eq(memberships.groupId, groupId), isNull(memberships.removedAt)));
+  const removed = await ctx.db
+    .select({ membershipId: memberships.id, name: users.name })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(and(eq(memberships.groupId, groupId), isNotNull(memberships.removedAt)));
   const seasonBoards = await ctx.db.select().from(boards).where(eq(boards.seasonId, season.id));
   const out = [];
   for (const m of members) {
@@ -281,6 +308,7 @@ export async function getGroupView(ctx: Ctx, viewer: Viewer, groupId: string) {
                   text: r.text,
                   difficulty: r.difficulty,
                   position: r.position,
+                  shortLabel: r.shortLabel,
                   iconKey: r.iconKey,
                   iconSvg: r.iconSvg,
                   completedAt: r.completedAt,
@@ -295,7 +323,10 @@ export async function getGroupView(ctx: Ctx, viewer: Viewer, groupId: string) {
     group: { id: group.id, name: group.name, inviteCode: isAdmin ? group.inviteCode : undefined },
     season: { id: season.id, year: season.year, deadline: season.deadline },
     myRole: mine?.role ?? null,
+    myMembershipId: mine?.id ?? null,
     members: out,
+    /** Only admins see who was removed, so they can add them back. */
+    removedMembers: isAdmin ? removed : undefined,
   };
 }
 

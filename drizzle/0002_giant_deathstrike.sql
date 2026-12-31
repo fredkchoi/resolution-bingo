@@ -1,0 +1,1 @@
+ALTER TABLE "resolutions" ADD COLUMN "short_label" text;

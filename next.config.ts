@@ -1,9 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Every screen is per-user and loads its data in the browser, so the prerender/caching modes stay off.
   turbopack: {
     rules: {
       "*.css": {

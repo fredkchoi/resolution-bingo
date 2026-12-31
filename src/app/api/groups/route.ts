@@ -14,12 +14,12 @@ const body = z.object({
 /** Create a group from a site-admin link. No session needed; a sign-in link is emailed. */
 export const POST = api(async (ctx, req: Request) => {
   const b = body.parse(await req.json());
-  const { group } = await createGroup(ctx, {
+  const { group, emailSent } = await createGroup(ctx, {
     token: b.token,
     groupName: b.groupName,
     admin: { name: b.name, email: b.email },
     year: b.year,
     deadline: b.deadline,
   });
-  return { groupId: group.id };
+  return { groupId: group.id, emailSent };
 });

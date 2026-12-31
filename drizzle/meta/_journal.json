@@ -15,6 +15,20 @@
       "when": 1798738540647,
       "tag": "0001_classy_terrax",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798739496551,
+      "tag": "0002_giant_deathstrike",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798740627857,
+      "tag": "0003_cool_bloodaxe",
+      "breakpoints": true
     }
   ]
 }

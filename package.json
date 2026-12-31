@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
+    "@fontsource/libre-franklin": "^6.0.2",
+    "@fontsource/zilla-slab": "^6.0.0",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.3",
     "nodemailer": "^11.4.1",

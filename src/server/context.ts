@@ -9,6 +9,8 @@ export type Ctx = {
   now: () => Date;
   appUrl: string;
   siteAdminEmails: string[];
+  /** Short label + icon for each resolution, in order. May fail; callers fall back. */
+  labelSquares: (texts: string[]) => Promise<{ shortLabel: string; iconKey: string }[]>;
 };
 
 export class AppError extends Error {

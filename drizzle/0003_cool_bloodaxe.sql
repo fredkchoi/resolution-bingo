@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "name_is_placeholder" boolean DEFAULT false NOT NULL;

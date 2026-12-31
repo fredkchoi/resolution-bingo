@@ -37,6 +37,8 @@ export const users = pgTable("users", {
   id: id(),
   email: text("email").notNull().unique(), // stored lower-cased
   name: text("name").notNull(),
+  /** True only for an account auto-created from an email, until its owner types a name. */
+  nameIsPlaceholder: boolean("name_is_placeholder").notNull().default(false),
   avatarColor: text("avatar_color").notNull().default("#5b7cfa"),
   avatarUrl: text("avatar_url"), // phase 3: uploaded photo
   largeText: boolean("large_text").notNull().default(false),
@@ -133,6 +135,8 @@ export const resolutions = pgTable(
     difficulty: difficulty("difficulty").notNull(),
     /** 0-24, row-major; 12 (the centre) is the free Birthday square. Null until locked. */
     position: integer("position"),
+    /** Two or three words for the small grid square, written at lock time. */
+    shortLabel: text("short_label"),
     iconKey: text("icon_key"), // library icon chosen by the icon agent
     iconSvg: text("icon_svg"), // sanitized custom icon when nothing in the library fits
     completedAt: timestamp("completed_at", { withTimezone: true }),
