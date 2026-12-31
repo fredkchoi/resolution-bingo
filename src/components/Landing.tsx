@@ -136,10 +136,10 @@ export function Landing() {
       <main className="page" style={{ gap: "3rem", paddingTop: "2.5rem", maxWidth: "70rem" }}>
         <section className="hero">
           <div className="stack grow" style={{ flexBasis: "20rem", gap: "1.25rem" }}>
-            <span className="eyebrow" style={{ color: "var(--link)" }}>A new year&rsquo;s game for families</span>
+            <span className="eyebrow" style={{ color: "var(--link)" }}>A new year&rsquo;s game for family and friends</span>
             <h1>Twenty-four resolutions. One bingo card.</h1>
             <p style={{ fontSize: "1.125rem", lineHeight: 1.45, color: "var(--soft)" }}>
-              Everyone writes their goals for the year, the app shuffles them onto a card, and you tick them off as you go. Five in a row is a bingo, and the whole family sees it happen.
+              Play it with family, friends, or anyone who&rsquo;ll cheer you on. You each write your goals for the year, the app shuffles them onto a card, and you tick them off as you go. Five in a row is a bingo, and everyone sees it happen.
             </p>
             <p className="muted" style={{ fontWeight: 600 }}>Try it: tap squares on the sample card and go for five in a row.</p>
           </div>
@@ -173,7 +173,7 @@ export function Landing() {
           <div className="stack grow" style={{ flexBasis: "18rem", gap: "0.5rem" }}>
             <h2 style={{ fontSize: "1.875rem" }}>Already playing?</h2>
             <p style={{ lineHeight: 1.45, color: "var(--soft)" }}>Enter your email and we&rsquo;ll send you a sign-in link. No password to remember.</p>
-            <p className="muted" style={{ lineHeight: 1.45, fontSize: "0.9375rem" }}>New here? Groups are invite-only. Ask whoever runs your family&rsquo;s game for the invite link.</p>
+            <p className="muted" style={{ lineHeight: 1.45, fontSize: "0.9375rem" }}>New here? You&rsquo;ll need an invite. Ask the person who&rsquo;s getting everyone together for the link.</p>
           </div>
           <div className="grow" style={{ flexBasis: "18rem" }}><SignInBox /></div>
         </section>

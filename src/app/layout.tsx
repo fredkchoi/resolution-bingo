@@ -10,7 +10,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Resolution Bingo",
-  description: "A new year's resolution bingo card for families.",
+  description: "A new year's resolution bingo card for family and friends.",
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
