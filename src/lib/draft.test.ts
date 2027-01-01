@@ -1,15 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { draftVersion, mergeDrafts, type DraftItem } from "./draft";
+import { mayReplace, mergeDrafts, sameItems, type DraftItem } from "./draft";
 
 const easy = (...texts: string[]): DraftItem[] => texts.map((text) => ({ text, difficulty: "easy" }));
 const say = (r: { items: DraftItem[] }) => r.items.map((i) => i.text);
 
-describe("draftVersion", () => {
+describe("sameItems", () => {
   it("ignores order and stray spaces, and notices everything else", () => {
-    expect(draftVersion(easy("a", "b"))).toBe(draftVersion(easy("b ", "a")));
-    expect(draftVersion(easy("a"))).not.toBe(draftVersion(easy("A")));
-    expect(draftVersion(easy("a"))).not.toBe(draftVersion([{ text: "a", difficulty: "hard" }]));
-    expect(draftVersion([])).not.toBe(draftVersion(easy("a")));
+    expect(sameItems(easy("a", "b"), easy("b ", "a"))).toBe(true);
+    expect(sameItems(easy("a"), easy("A"))).toBe(false);
+    expect(sameItems(easy("a"), [{ text: "a", difficulty: "hard" }])).toBe(false);
+    expect(sameItems(easy("a", "a"), easy("a"))).toBe(false);
+  });
+});
+
+describe("mayReplace", () => {
+  const now = { seq: 5, log: ["c", "d", "e"] };
+  it("allows it only when nobody else saved since", () => {
+    expect(mayReplace(now, 5, [])).toBe(true);
+    expect(mayReplace(now, 3, ["d", "e"])).toBe(true);
+    expect(mayReplace(now, 3, ["e"])).toBe(false);
+    expect(mayReplace(now, 1, ["b", "c", "d", "e"])).toBe(false); // too long ago to tell
+    expect(mayReplace(now, 9, [])).toBe(false);
   });
 });
 
@@ -24,7 +35,7 @@ describe("mergeDrafts", () => {
     expect(say(mergeDrafts(easy("a", "b"), easy("a", "b", "mine"), easy("a!")))).toEqual(["a!", "mine"]);
   });
   it("doesn't double up when both wrote the same", () => {
-    expect(say(mergeDrafts([], easy("Run"), easy("run ")))).toEqual(["run "]);
+    expect(say(mergeDrafts([], easy("Run"), easy("run ")))).toEqual(["run"]);
   });
   it("says what no longer fits", () => {
     const eight = easy(..."12345678".split(""));

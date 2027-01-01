@@ -66,4 +66,4 @@ boards, resolutions, login_tokens, sessions, events.
 - "Add from my other boards" copies resolutions into the empty lines of a board you're still writing. It never replaces anything.
 - The same words are the same resolution: ticking one ticks it on your other locked boards for that year too, and undoing takes back what was ticked together. Reword one and they part ways. Something already done elsewhere starts unticked when it's added to a new board.
 - Only the site admin can delete a group. It takes every board in it, for every year, including those of people who left; people keep their accounts.
-- A card being written can be open on two devices. Each save says which versions it has seen; if the saved card is something else, the two are combined line by line instead of one replacing the other.
+- A card being written can be open on two devices. Saves are numbered, and each one says which save it builds on. If another device got in since, the two are combined line by line instead of one replacing the other.

@@ -332,6 +332,8 @@ export async function deleteGroup(ctx: Ctx, viewer: Viewer, groupId: string, inp
       const [group] = await tx.select({ name: groups.name }).from(groups).where(eq(groups.id, groupId)).for("update");
       if (!group) throw new AppError(404, "not_found", "Group not found. It may already be deleted.");
       if (group.name !== input.name) throw new AppError(400, "name_mismatch", "That's not the group's name, so nothing was deleted.");
+      // Hold every card in the group still, so a save that's halfway through is counted and not swept away.
+      await tx.select({ id: boards.id }).from(boards).innerJoin(seasons, eq(seasons.id, boards.seasonId)).where(eq(seasons.groupId, groupId)).for("update");
       const now = await groupStake({ ...ctx, db: tx as unknown as Ctx["db"] }, viewer, groupId);
       if (now.boards > input.boards) {
         throw new AppError(409, "more_boards", "Someone has written more since you opened this, so nothing was deleted. Check again first.");

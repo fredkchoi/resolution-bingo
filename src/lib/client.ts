@@ -133,7 +133,7 @@ export type GroupView = {
   removedMembers?: { membershipId: string; name: string }[];
 };
 export type MyBoard = {
-  board: { id: string; status: "draft" | "locked"; theme: string; deadlineOverride: string | null };
+  board: { id: string; status: "draft" | "locked"; theme: string; deadlineOverride: string | null; draftSeq: number; draftLog: string[] };
   season: { year: number; deadline: string | null };
   resolutions: Square[];
 };

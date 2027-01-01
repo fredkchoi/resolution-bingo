@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Shell } from "@/components/Shell";
+import { forgetDrafts } from "@/lib/drafts";
 import { api, type Me } from "@/lib/client";
 
 function Settings({ me, reload }: { me: Me; reload: () => void }) {
@@ -17,6 +18,7 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
   };
   const signOut = async (everywhere: boolean) => {
     await api("/api/auth/signout", { body: { everywhere } });
+    forgetDrafts();
     // Full reload on purpose, so every cached screen is dropped.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = "/";

@@ -4,7 +4,7 @@ import { assignPositions, completedLines, PER_DIFFICULTY, type Difficulty } from
 import type { Viewer } from "./auth";
 import { AppError, type Ctx } from "./context";
 import { ICONS } from "@/lib/icons";
-import { draftVersion } from "@/lib/draft";
+import { LOG, mayReplace } from "@/lib/draft";
 import { sameKey } from "@/lib/words";
 import { currentSeason, getMembership } from "./groups";
 import { fallbackLabel } from "./labels";
@@ -64,7 +64,7 @@ export async function saveDraft(
   ctx: Ctx,
   viewer: Viewer,
   groupId: string,
-  input: { items: DraftItem[]; theme?: string; boardId?: string; known?: string[] },
+  input: { items: DraftItem[]; theme?: string; boardId?: string; save?: string; base?: number; sent?: string[] },
 ) {
   const { board } = await getMyBoard(ctx, viewer, groupId);
   // A tab left open after someone else signed in would otherwise save one person's draft onto another's board.
@@ -85,21 +85,22 @@ export async function saveDraft(
   await ctx.db.transaction(async (tx) => {
     // Row lock: an autosave can never interleave with a lock of the same board.
     const [fresh] = await tx.select().from(boards).where(eq(boards.id, board.id)).for("update");
+    if (!fresh) throw new AppError(404, "not_found", "This group was deleted.");
     if (fresh.status !== "draft") {
       throw new AppError(409, "locked", "This board is locked. Only wording can change now.");
     }
-    // A save replaces the whole draft, so it must come from someone who has seen what's there now.
-    if (input.known) {
-      const now = await tx.select({ text: resolutions.text, difficulty: resolutions.difficulty }).from(resolutions).where(eq(resolutions.boardId, board.id));
-      if (!input.known.includes(draftVersion(now))) {
-        throw new AppError(409, "changed", "This card was changed on another device.");
-      }
+    // A save replaces the whole draft, so it must build on what's there now.
+    if (input.base !== undefined && !mayReplace({ seq: fresh.draftSeq, log: fresh.draftLog }, input.base, input.sent ?? [])) {
+      throw new AppError(409, "changed", "This card was changed on another device.");
     }
     await tx.delete(resolutions).where(eq(resolutions.boardId, board.id));
     if (items.length) {
       await tx.insert(resolutions).values(items.map((i) => ({ ...i, boardId: board.id })));
     }
-    if (input.theme) await tx.update(boards).set({ theme: input.theme }).where(eq(boards.id, board.id));
+    await tx
+      .update(boards)
+      .set({ draftSeq: fresh.draftSeq + 1, draftLog: [...fresh.draftLog, input.save ?? "?"].slice(-LOG), ...(input.theme ? { theme: input.theme } : {}) })
+      .where(eq(boards.id, board.id));
   });
   return getMyBoard(ctx, viewer, groupId);
 }
@@ -111,12 +112,16 @@ export async function setTheme(ctx: Ctx, viewer: Viewer, groupId: string, theme:
   await ctx.db.update(boards).set({ theme }).where(eq(boards.id, board.id));
 }
 
-/** Shuffle and lock. Needs all 24 resolutions and must be before the deadline (or an extension), if there is one. */
-export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
+/**
+ * Shuffle and lock. Needs all 24 resolutions and must be before the deadline (or an extension), if there is one.
+ * `seq` is the save the person has on screen: what gets locked is never something they haven't seen.
+ */
+export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string, seq?: number) {
   const { board: mine, season } = await getMyBoard(ctx, viewer, groupId);
   await ctx.db.transaction(async (tx) => {
     // Everything is checked and written under a row lock on the board.
     const [board] = await tx.select().from(boards).where(eq(boards.id, mine.id)).for("update");
+    if (!board) throw new AppError(404, "not_found", "This group was deleted.");
     if (board.status !== "draft") throw new AppError(409, "locked", "This board is already locked.");
     // A personal extension can only ever add time.
     const deadline =
@@ -127,6 +132,7 @@ export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string) {
       throw new AppError(403, "past_deadline", "The deadline has passed. Ask your group admin for more time.");
     }
     const items = await tx.select().from(resolutions).where(eq(resolutions.boardId, board.id));
+    if (seq !== undefined && seq !== board.draftSeq) throw new AppError(409, "changed", "This card was changed on another device.");
     for (const d of ["easy", "medium", "hard"] as const) {
       const n = items.filter((i) => i.difficulty === d).length;
       if (n !== PER_DIFFICULTY) {

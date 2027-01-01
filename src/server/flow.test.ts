@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { events } from "@/db/schema";
-import { draftVersion } from "@/lib/draft";
 import { getViewer, requestSignIn, signInWithToken, signOutEverywhere, type Viewer } from "./auth";
 import { editText, getMyBoard, lockBoard, myOtherBoards, saveDraft, setDone, setTheme, type DraftItem } from "./boards";
 import {
@@ -238,13 +237,14 @@ describe("boards", () => {
   it("won't replace a draft with one written from an older version", async () => {
     const { anthea, group } = await setup();
     const say = (...texts: string[]): DraftItem[] => texts.map((text) => ({ text, difficulty: "easy" }));
-    const empty = draftVersion([]);
-    await saveDraft(t.ctx, anthea, group.id, { items: say("phone"), known: [empty] });
-    await expect(saveDraft(t.ctx, anthea, group.id, { items: say("laptop"), known: [empty] })).rejects.toThrow("another device");
+    await saveDraft(t.ctx, anthea, group.id, { items: say("phone"), save: "p1", base: 0 });
+    await expect(saveDraft(t.ctx, anthea, group.id, { items: say("laptop"), save: "l1", base: 0 })).rejects.toThrow("another device");
     expect((await getMyBoard(t.ctx, anthea, group.id)).resolutions.map((r) => r.text)).toEqual(["phone"]);
-    // Having seen the phone's version, the laptop may go ahead. A color change alone is never a clash.
-    await saveDraft(t.ctx, anthea, group.id, { items: say("phone"), theme: "plum", known: [empty, draftVersion(say("phone"))] });
-    await saveDraft(t.ctx, anthea, group.id, { items: say("phone", "laptop"), known: [empty, draftVersion(say("phone"))] });
+    // Its own save, whose answer got lost, doesn't count as someone else's.
+    await saveDraft(t.ctx, anthea, group.id, { items: say("phone", "phone too"), save: "p2", base: 0, sent: ["p1"] });
+    const { board } = await getMyBoard(t.ctx, anthea, group.id);
+    expect(board).toMatchObject({ draftSeq: 2, draftLog: ["p1", "p2"] });
+    await expect(lockBoard(t.ctx, anthea, group.id, 1)).rejects.toThrow("another device");
     expect((await getMyBoard(t.ctx, anthea, group.id)).resolutions).toHaveLength(2);
   });
 

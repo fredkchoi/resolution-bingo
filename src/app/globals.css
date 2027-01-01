@@ -313,7 +313,7 @@ html[data-large="true"] .tile .label { font-size: clamp(10px, 18cqi, 0.8125rem);
 @keyframes pulse { 50% { opacity: 0.55; } }
 
 /* celebration */
-.toast { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 0.75rem 1.25rem; border-radius: 1.5rem; font-weight: 700; z-index: 40; max-width: calc(100vw - 2rem); text-align: center; }
+.toast { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 0.75rem 1.25rem; border-radius: 1.5rem; font-weight: 700; z-index: 40; width: max-content; max-width: calc(100vw - 2rem); text-align: center; }
 .toast { animation: drop-in 0.35s cubic-bezier(0.2, 1.2, 0.4, 1); }
 .toast.timed { animation: drop-in 0.35s cubic-bezier(0.2, 1.2, 0.4, 1), lift-out 0.3s ease-in calc(var(--stay) - 0.3s) forwards; }
 @keyframes drop-in { from { transform: translate(-50%, -150%); } }
