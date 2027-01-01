@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { events } from "@/db/schema";
 import { getViewer, requestSignIn, signInWithToken, signOutEverywhere, type Viewer } from "./auth";
-import { editText, getMyBoard, lockBoard, myOtherBoards, saveDraft, setDone, setTheme, type DraftItem } from "./boards";
+import { editText, getMyBoard, lockBoard, myOtherBoards, relabelBoard, saveDraft, setDone, setTheme, type DraftItem } from "./boards";
 import {
   adminOverview,
   clearOldGroupLinks,
@@ -314,7 +314,7 @@ describe("boards", () => {
     t.ctx.labelSquares = async (texts) => texts.map(() => ({ shortLabel: "From Claude", iconKey: "bike" }));
     expect(await editText(t.ctx, anthea, at(0).id, "Ride to work")).toEqual({ text: "Ride to work", shortLabel: "From Claude", iconKey: "bike" });
     t.ctx.labelSquares = async () => { throw new Error("down"); };
-    expect(await editText(t.ctx, anthea, at(0).id, "Run a marathon")).toEqual({ text: "Run a marathon", shortLabel: "Run marathon", iconKey: "stopwatch" });
+    expect(await editText(t.ctx, anthea, at(0).id, "Run a marathon")).toEqual({ text: "Run a marathon", shortLabel: "Run a marathon", iconKey: "stopwatch" });
 
     // A slow older edit can't land on top of a newer one.
     let release = () => {};
@@ -332,6 +332,29 @@ describe("boards", () => {
     const mom = await signIn("mom@example.com");
     await expect(setDone(t.ctx, mom, at(0).id, true)).rejects.toThrow("not your board");
     await expect(editText(t.ctx, mom, at(0).id, "hacked")).rejects.toThrow("not your board");
+  });
+});
+
+describe("redoing labels", () => {
+  it("is for the site admin, and leaves the board alone if Claude is down", async () => {
+    const { fred, anthea, group } = await setup();
+    const id = (await getGroupView(t.ctx, anthea, group.id)).myMembershipId!;
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    await expect(relabelBoard(t.ctx, fred, group.id, id)).rejects.toThrow("when the board is locked");
+    const before = (await lockBoard(t.ctx, anthea, group.id)).resolutions;
+    await expect(relabelBoard(t.ctx, anthea, group.id, id)).rejects.toThrow("Site admin only");
+
+    t.ctx.labelSquares = async () => { throw new Error("down"); };
+    await expect(relabelBoard(t.ctx, fred, group.id, id)).rejects.toThrow("Nothing was changed");
+    const same = (await getMyBoard(t.ctx, anthea, group.id)).resolutions;
+    expect(new Map(same.map((r) => [r.id, r.shortLabel]))).toEqual(new Map(before.map((r) => [r.id, r.shortLabel])));
+
+    // An icon that isn't for resolutions gives way to one that is.
+    t.ctx.labelSquares = async (texts) => texts.map((text) => ({ shortLabel: `New ${text.slice(-1)}`, iconKey: "check" }));
+    await relabelBoard(t.ctx, fred, group.id, id);
+    const after = (await getMyBoard(t.ctx, anthea, group.id)).resolutions;
+    expect(after.every((r) => r.shortLabel === `New ${r.text.slice(-1)}` && r.iconKey === "target")).toBe(true);
+    expect(new Map(after.map((r) => [r.id, r.position]))).toEqual(new Map(before.map((r) => [r.id, r.position])));
   });
 });
 

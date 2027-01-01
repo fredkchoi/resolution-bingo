@@ -1,6 +1,6 @@
 /** Icon library: 24x24 stroke paths, drawn with a 2.2 round stroke. `words` help pick one without AI. */
 export const ICONS: Record<string, { d: string; words: string[] }> = {
-  star: { d: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z", words: ["birthday"] },
+  star: { d: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z", words: [] },
   dinner: { d: "M7 3v8M5 3v4a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 2-2 6 0 8v10", words: ["dinner", "host", "restaurant", "eat", "meal", "lunch", "brunch"] },
   books: { d: "M5 4h5v16H5zM10 4h4v16h-4zM15 6l4-1 3 14-4 1z", words: ["book", "read", "novel", "library", "study"] },
   briefcase: { d: "M4 8h16v11H4zM9 8V5h6v3M4 13h16", words: ["job", "work", "career", "promotion", "offer", "interview", "business"] },
@@ -12,21 +12,21 @@ export const ICONS: Record<string, { d: string; words: string[] }> = {
   news: { d: "M4 5h13v15H6a2 2 0 0 1-2-2zM17 9h3v9a2 2 0 0 1-2 2M7 9h7M7 13h7M7 17h4", words: ["news", "newspaper", "article", "magazine"] },
   speech: { d: "M4 5h16v11H10l-4 4v-4H4zM8 9h8M8 12h5", words: ["learn", "language", "words", "chinese", "spanish", "french", "speak", "call", "talk", "chat"] },
   pot: { d: "M4 11h16v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3zM2 11h20M9 7c0-2 2-2 2-4M14 7c0-2 2-2 2-4", words: ["cook", "recipe", "bake", "chicken", "roast", "kitchen", "soup"] },
-  heart: { d: "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z", words: ["volunteer", "donate", "charity", "kind", "love", "date", "family", "friend", "visit"] },
+  heart: { d: "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z", words: ["volunteer", "donate", "charity", "kind", "love", "date", "family", "friend", "parents", "grandma", "grandpa", "marriage"] },
   plane: { d: "M3 13l18-8-6 16-3-7z", words: ["travel", "trip", "fly", "flight", "vacation", "holiday", "abroad", "miles", "mvp", "passport"] },
   chip: { d: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4", words: ["arduino", "gadget", "electronics", "robot", "hardware", "computer", "tech"] },
   code: { d: "M8 7l-5 5 5 5M16 7l5 5-5 5M13 5l-2 14", words: ["code", "github", "project", "app", "program", "software", "website"] },
-  flag: { d: "M5 21V4M5 4h13l-3 4 3 4H5", words: ["marathon", "race", "finish", "goal", "10k", "half"] },
+  flag: { d: "M5 21V4M5 4h13l-3 4 3 4H5", words: ["marathon", "race", "10k", "half"] },
   stopwatch: { d: "M12 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 14v-4M10 3h4M12 3v4", words: ["5k", "mile", "minute", "time", "fast", "pace", "sub", "run", "jog"] },
-  golf: { d: "M8 21V3l9 4-9 4M5 21h8", words: ["golf", "tennis", "sport", "match"] },
-  chart: { d: "M4 20V4M4 20h16M7 15l4-4 3 3 5-6", words: ["invest", "stocks", "save", "savings", "money", "budget", "finance", "etf"] },
+  golf: { d: "M8 21V3l9 4-9 4M5 21h8", words: ["golf", "putt", "handicap"] },
+  chart: { d: "M4 20V4M4 20h16M7 15l4-4 3 3 5-6", words: ["invest", "stocks", "stock", "share", "portfolio", "save", "savings", "money", "budget", "finance", "etf"] },
   sparkle: { d: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z", words: ["clean", "tidy", "declutter", "organize", "organise", "laundry"] },
   dumbbell: { d: "M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12", words: ["gym", "train", "lift", "weights", "strength", "workout", "exercise", "push"] },
   drop: { d: "M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z", words: ["skin", "sunscreen", "water", "drink", "hydrate", "swim"] },
-  calendar: { d: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", words: ["calendar", "plan", "schedule", "weekly", "monthly", "every"] },
+  calendar: { d: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", words: ["calendar", "plan", "schedule", "weekly", "monthly"] },
   hanger: { d: "M12 8a2 2 0 1 1 2-2c0 2-2 2-2 4l9 6v2H3v-2l9-6", words: ["wardrobe", "suit", "clothes", "dress", "outfit", "shop"] },
   home: { d: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", words: ["home", "house", "apartment", "move", "room", "furniture", "fix", "repair"] },
-  music: { d: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", words: ["music", "piano", "guitar", "sing", "song", "instrument", "dance"] },
+  music: { d: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", words: ["music", "piano", "guitar", "song", "instrument", "dance", "violin", "drums"] },
   camera: { d: "M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", words: ["photo", "camera", "picture", "video", "film", "album"] },
   moon: { d: "M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z", words: ["sleep", "rest", "night", "meditate", "relax"] },
   phone: { d: "M8 3h8v18H8zM11 18h2", words: ["phone", "screen", "social", "text", "email", "message"] },
@@ -42,7 +42,25 @@ export const ICONS: Record<string, { d: string; words: string[] }> = {
   pencil: { d: "M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500", words: ["write", "story", "journal", "diary", "blog", "poem", "essay"] },
   bed: { d: "M3 19V6M3 16h18M21 19v-5a3 3 0 0 0-3-3H3M6.500 11V8.500h4V11", words: ["bed", "nap", "bedtime"] },
   yarn: { d: "M11 4a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15zM4.500 8.500c5 0 9.500 3.500 11 9M8 4.700c4.500 1 8.500 4.300 10.200 8.800M3.700 13.500c3 .3 5.500 2.300 6.500 5.300M11 19h10", words: ["knit", "sew", "crochet", "scarf", "quilt"] },
-  check: { d: "M4 12.500l5 5L20 6.500", words: [] },
+  gift: { d: "M4 12h16v9H4zM3 8h18v4H3zM12 8v13M12 8C9 8 7 7 7 5s4-2.500 5 3c1-5.500 5-5 5-3s-2 3-5 3", words: ["gift", "present", "birthday", "surprise", "christmas"] },
+  globe: { d: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18", words: ["world", "overseas", "country", "countries", "continent", "africa", "asia", "europe", "america", "australia"] },
+  apple: { d: "M12 8c-2-1.500-7-1.500-7 4.500 0 4 2.500 8.500 5 8.500 1 0 1.200-.5 2-.5s1 .5 2 .5c2.500 0 5-4.500 5-8.500 0-6-5-6-7-4.500zM12 8c0-2.500 1-4 3-5", words: ["healthy", "fruit", "diet", "snack", "sugar", "nutrition", "vegan", "eating", "fasting", "calories"] },
+  glass: { d: "M6 3h12l-1 7a5 5 0 0 1-10 0zM12 15v6M8 21h8M6.500 8h11", words: ["wine", "alcohol", "beer", "sober", "drinking", "cocktail"] },
+  scale: { d: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7.500 11a5 5 0 0 1 9 0zM12 11l1.500-2.500", words: ["weight", "weigh", "kg", "lbs", "pounds", "bmi", "slim"] },
+  health: { d: "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z", words: ["health", "doctor", "checkup", "medical", "body", "hospital", "physio", "vitamin", "blood"] },
+  coins: { d: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15 9c-.5-1-1.500-1.500-3-1.500-4 0-4 4.500 0 4.500s4 4.500 0 4.500c-1.500 0-2.500-.5-3-1.500M12 6v12", words: ["cash", "income", "salary", "earn", "revenue", "profit", "dollar", "dividend", "bonus"] },
+  racket: { d: "M14.500 3a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 14l-7 7M14.500 3v13M8 9.500h13", words: ["badminton", "tennis", "squash", "pickleball", "racket"] },
+  ball: { d: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3v18M5.500 6c3.500 3 3.500 9 0 12M18.500 6c-3.500 3-3.500 9 0 12", words: ["basketball", "football", "soccer", "baseball", "volleyball", "sport", "match"] },
+  mic: { d: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M8 21h8", words: ["sing", "singing", "karaoke", "podcast", "speech", "choir"] },
+  cap: { d: "M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5M22 9v6", words: ["course", "class", "degree", "exam", "certificate", "graduate", "lesson", "school", "university"] },
+  target: { d: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 12h.01", words: [] },
 };
 
-export const ICON_KEYS = Object.keys(ICONS);
+/** For a resolution nothing else fits. Never a tick, which would look like it's already done. */
+export const DEFAULT_ICON = "target";
+
+/** What a resolution can have. The star is only for the free square in the middle. */
+export const ICON_KEYS = Object.keys(ICONS).filter((k) => k !== "star");
+
+/** The tick itself, for things that are done. Not in the library, so no resolution can have it. */
+export const TICK = "M4 12.500l5 5L20 6.500";

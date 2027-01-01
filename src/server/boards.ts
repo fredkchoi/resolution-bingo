@@ -3,7 +3,7 @@ import { boards, events, groups, memberships, resolutions, seasons } from "@/db/
 import { assignPositions, completedLines, PER_DIFFICULTY, type Difficulty } from "@/lib/shuffle";
 import type { Viewer } from "./auth";
 import { AppError, type Ctx } from "./context";
-import { ICONS } from "@/lib/icons";
+import { ICON_KEYS } from "@/lib/icons";
 import { LOG, mayReplace } from "@/lib/draft";
 import { THEME_COLORS } from "@/lib/themes";
 import { sameKey } from "@/lib/words";
@@ -154,19 +154,48 @@ export async function lockBoard(ctx: Ctx, viewer: Viewer, groupId: string, seq?:
   return getMyBoard(ctx, viewer, groupId);
 }
 
-/** A short label and an icon for each text. Never throws: any failure falls back to the no-AI version. */
+/** A short label and an icon for each text, from Claude. Gaps are filled with the no-AI version; throws if there's no answer at all. */
+async function askForLabels(ctx: Ctx, texts: string[]) {
+  const labels = await ctx.labelSquares(texts);
+  if (labels.length !== texts.length) throw new Error("label count mismatch");
+  return labels.map((l, i) => {
+    const fallback = fallbackLabel(texts[i]);
+    return {
+      shortLabel: l.shortLabel.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 24) || fallback.shortLabel,
+      iconKey: ICON_KEYS.includes(l.iconKey) ? l.iconKey : fallback.iconKey,
+    };
+  });
+}
+
+/** The same, but never throws: any failure falls back to the no-AI version. */
 async function labelsFor(ctx: Ctx, texts: string[]) {
-  const fallback = texts.map(fallbackLabel);
   try {
-    const labels = await ctx.labelSquares(texts);
-    if (labels.length !== texts.length) throw new Error("label count mismatch");
-    return labels.map((l, i) => ({
-      shortLabel: l.shortLabel.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 24) || fallback[i].shortLabel,
-      iconKey: Object.hasOwn(ICONS, l.iconKey) ? l.iconKey : fallback[i].iconKey,
-    }));
+    return await askForLabels(ctx, texts);
   } catch (err) {
     console.error("labelSquares failed; using fallback", err);
-    return fallback;
+    return texts.map(fallbackLabel);
+  }
+}
+
+/** Site admin: new labels and icons for someone's locked board. If Claude can't be reached, the board stays as it was. */
+export async function relabelBoard(ctx: Ctx, viewer: Viewer, groupId: string, membershipId: string) {
+  if (!viewer.actor.isSiteAdmin) throw new AppError(403, "forbidden", "Site admin only.");
+  const season = await currentSeason(ctx, groupId);
+  const [row] = await ctx.db
+    .select({ board: boards })
+    .from(boards)
+    .innerJoin(memberships, eq(memberships.id, boards.membershipId))
+    .where(and(eq(boards.seasonId, season.id), eq(boards.membershipId, membershipId), eq(memberships.groupId, groupId)));
+  if (!row) throw new AppError(404, "not_found", "Board not found.");
+  if (row.board.status !== "locked") throw new AppError(409, "not_locked", "Labels are written when the board is locked.");
+  const items = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, row.board.id));
+  const labels = await askForLabels(ctx, items.map((i) => i.text)).catch((err) => {
+    console.error("relabelling failed", err);
+    throw new AppError(502, "no_labels", "Couldn't get new labels just now. Nothing was changed; please try again.");
+  });
+  for (const [i, item] of items.entries()) {
+    // Only if the wording is still what the label was written for.
+    await ctx.db.update(resolutions).set(labels[i]).where(and(eq(resolutions.id, item.id), eq(resolutions.text, item.text)));
   }
 }
 

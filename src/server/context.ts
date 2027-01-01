@@ -19,7 +19,7 @@ export type Ctx = {
 
 export class AppError extends Error {
   constructor(
-    public status: 400 | 401 | 403 | 404 | 409,
+    public status: 400 | 401 | 403 | 404 | 409 | 502,
     public code: string,
     message: string,
     /** More for the page to go on. */

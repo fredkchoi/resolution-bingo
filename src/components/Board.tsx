@@ -4,7 +4,7 @@ import { api, fmtDate, type Square } from "@/lib/client";
 import { CENTER, closestLines, completedLines } from "@/lib/lines";
 import { bingoMessage, Confetti } from "./Confetti";
 import { FullCard } from "./FullCard";
-import { Icon } from "./Icon";
+import { Icon, Tick } from "./Icon";
 
 const DIFF = { easy: 1, medium: 2, hard: 3 } as const;
 
@@ -200,7 +200,7 @@ export function Board({
                   <span className="label">{sq.shortLabel ?? sq.text}</span>
                   <span className="full">{sq.text}</span>
                   {sq.completedAt && (
-                    <span className="tick"><Icon name="check" size={12} /></span>
+                    <span className="tick"><Tick size={12} /></span>
                   )}
                 </button>
               );
@@ -223,7 +223,7 @@ export function Board({
                 aria-pressed={Boolean(sq.completedAt)}
                 onClick={(e) => show(sq, e.currentTarget)}
               >
-                <span className="box" aria-hidden="true">{sq.completedAt && <Icon name="check" size={22} />}</span>
+                <span className="box" aria-hidden="true">{sq.completedAt && <Tick size={22} />}</span>
                 <span>
                   <span className="t" style={{ display: "block" }}>{sq.text}</span>
                   <span className="s">{sq.completedAt ? "Done" : canEdit ? helps(sq.position) : "Not yet"}</span>
@@ -284,7 +284,7 @@ export function Board({
             {canEdit && editing === null && (
               <>
                 <button className="btn primary big" data-autofocus="" disabled={busy.has(open.id)} onClick={() => setDone(open, !open.completedAt)}>
-                  {open.completedAt ? "Undo: not done yet" : <><Icon name="check" size={22} /> I did it</>}
+                  {open.completedAt ? "Undo: not done yet" : <><Tick size={22} /> I did it</>}
                 </button>
                 <button className="btn text" disabled={busy.has(open.id)} onClick={() => setEditing(open.text)}>Fix the wording</button>
               </>
