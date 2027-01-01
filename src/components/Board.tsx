@@ -2,9 +2,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, fmtDate, type Square } from "@/lib/client";
 import { CENTER, closestLines, completedLines } from "@/lib/lines";
+import { tileLabel } from "@/lib/tileLabel";
 import { bingoMessage, Confetti } from "./Confetti";
 import { FullCard } from "./FullCard";
 import { Icon, Tick } from "./Icon";
+
+function TileLabel({ text }: { text: string }) {
+  const { lines, width } = tileLabel(text);
+  return (
+    <span className="label" style={{ ["--ems" as string]: width }}>
+      {lines[0]}
+      {lines[1] && <><br />{lines[1]}</>}
+    </span>
+  );
+}
 
 const DIFF = { easy: 1, medium: 2, hard: 3 } as const;
 
@@ -197,7 +208,7 @@ export function Board({
                   onClick={(e) => show(sq, e.currentTarget)}
                 >
                   <Icon name={sq.iconKey} />
-                  <span className="label">{sq.shortLabel ?? sq.text}</span>
+                  <TileLabel text={sq.shortLabel ?? sq.text} />
                   <span className="full">{sq.text}</span>
                   {sq.completedAt && (
                     <span className="tick"><Tick size={12} /></span>
