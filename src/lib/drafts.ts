@@ -70,3 +70,10 @@ if (typeof window !== "undefined") {
     }
   });
 }
+
+/** Look-alike pairs someone has said are fine, by pairKey. Kept with the drafts, so signing out clears them. */
+export const keptAlike = (boardId: string): string[] => {
+  const kept = storage.read(`fine:${boardId}`);
+  return Array.isArray(kept) ? kept.filter((k) => typeof k === "string") : [];
+};
+export const keepAlike = (boardId: string, keys: string[]) => storage.write(`fine:${boardId}`, keys);

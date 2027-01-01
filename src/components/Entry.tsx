@@ -1,9 +1,11 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { findAlike, pairKey } from "@/lib/alike";
 import { api, fmtDue, useApi, type MyBoard, type OtherBoards } from "@/lib/client";
 import { DIFFICULTIES as DIFFS, type Diff, type DraftItem } from "@/lib/draft";
-import { openDraft } from "@/lib/drafts";
+import { keepAlike, keptAlike, openDraft } from "@/lib/drafts";
 import { AddFromOthers } from "./AddFromOthers";
+import { AlikeNote } from "./AlikeNote";
 import { ColorPicker } from "./ColorPicker";
 import { Toast } from "./Toast";
 
@@ -13,6 +15,44 @@ const HELP: Record<Diff, string> = {
   hard: "Hard: a stretch. Great if it happens.",
 };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const lineUp = (texts: Record<Diff, string[]>) => DIFFS.flatMap((d) => texts[d].map((text, i) => ({ text, name: `${cap(d)} ${i + 1}` })));
+
+/**
+ * Lines that say the same as another one. Looked at once typing pauses or moves to another line, so a
+ * note never pops up halfway through a word.
+ */
+function useAlike(boardId: string, texts: Record<Diff, string[]>) {
+  const [checked, setChecked] = useState(texts);
+  const [fine, setFine] = useState(() => keptAlike(boardId));
+  useEffect(() => {
+    const t = setTimeout(() => setChecked(texts), 1000);
+    return () => clearTimeout(t);
+  }, [texts]);
+  const pairs = useMemo(() => {
+    const lines = lineUp(checked);
+    return findAlike(lines.map((l) => l.text))
+      .map(({ a, b, how }) => ({ lines: [lines[a], lines[b]], same: how === "same", key: pairKey(lines[a].text, lines[b].text) }))
+      .filter((p) => !fine.includes(p.key));
+  }, [checked, fine]);
+  const now = new Map(lineUp(texts).map((l) => [l.name, l.text]));
+  // Gone the moment either line is changed.
+  const current = pairs.filter((p) => p.lines.every((l) => now.get(l.name) === l.text));
+  return {
+    pairs: current,
+    /** What to say under this line, if anything. */
+    noteFor(name: string) {
+      const pair = current.find((p) => p.lines.some((l) => l.name === name));
+      return pair && { ...pair, other: pair.lines.find((l) => l.name !== name)! };
+    },
+    look: () => setChecked(texts),
+    keep(key: string) {
+      const next = [...fine, key].slice(-100);
+      setFine(next);
+      keepAlike(boardId, next);
+    },
+  };
+}
 
 /** Draft screen: 8 easy, 8 medium, 8 hard, a color, then shuffle and lock. Saves as you type. */
 export function Entry({ groupId, name, initial, onLocked }: { groupId: string; name: string; initial: MyBoard; onLocked: (late?: boolean) => void }) {
@@ -35,6 +75,7 @@ export function Entry({ groupId, name, initial, onLocked }: { groupId: string; n
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedElsewhere]);
 
+  const alike = useAlike(initial.board.id, texts);
   const others = useApi<OtherBoards>(`${url}/others`).data?.boards ?? [];
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -134,19 +175,30 @@ export function Entry({ groupId, name, initial, onLocked }: { groupId: string; n
       </div>
       <p className="muted">{HELP[tab]}</p>
       <div className="stack">
-        {texts[tab].map((value, i) => (
-          <label className="field" key={`${tab}-${i}`}>
-            {cap(tab)} {i + 1}
-            <input
-              value={value}
-              maxLength={140}
-              placeholder="Type a resolution"
-              onFocus={() => (store.active = { difficulty: tab, line: i })}
-              onBlur={() => (store.active = null)}
-              onChange={(e) => store.edit({ texts: { ...texts, [tab]: texts[tab].map((v, j) => (j === i ? e.target.value : v)) } })}
-            />
-          </label>
-        ))}
+        {texts[tab].map((value, i) => {
+          const line = `${cap(tab)} ${i + 1}`;
+          const note = alike.noteFor(line);
+          return (
+            <div className={`line${note ? " has-alike" : ""}`} key={`${tab}-${i}`}>
+              <label className="field">
+                {line}
+                <input
+                  value={value}
+                  maxLength={140}
+                  placeholder="Type a resolution"
+                  aria-describedby={note && `alike-${i}`}
+                  onFocus={() => (store.active = { difficulty: tab, line: i })}
+                  onBlur={() => {
+                    store.active = null;
+                    alike.look();
+                  }}
+                  onChange={(e) => store.edit({ texts: { ...texts, [tab]: texts[tab].map((v, j) => (j === i ? e.target.value : v)) } })}
+                />
+              </label>
+              {note && <AlikeNote id={`alike-${i}`} where={note.other.name} text={note.other.text.trim()} same={note.same} onKeep={() => alike.keep(note.key)} />}
+            </div>
+          );
+        })}
       </div>
       {(lockProblem ?? problem) && <p className="error" role="alert">{lockProblem ?? problem}</p>}
       {!confirming ? (
@@ -157,6 +209,12 @@ export function Entry({ groupId, name, initial, onLocked }: { groupId: string; n
         <div className="card stack">
           <strong>Lock your board?</strong>
           <p className="muted">Squares are placed at random and can&rsquo;t be moved. You can still fix wording and change the color.</p>
+          {alike.pairs.length > 0 && (
+            <p>
+              <strong>{alike.pairs.length === 1 ? "Two of these look alike: " : "Some of these look alike: "}</strong>
+              {alike.pairs.slice(0, 3).map((p) => p.lines.map((l) => l.name).join(" and ")).join(", ")}{alike.pairs.length > 3 && `, and ${alike.pairs.length - 3} more`}. That&rsquo;s fine if you meant it.
+            </p>
+          )}
           <div className="row">
             <button className="btn grow" onClick={() => setConfirming(false)} disabled={locking}>Not yet</button>
             <button className="btn primary grow" onClick={lock} disabled={locking}>{locking ? "Shuffling…" : "Lock it"}</button>
