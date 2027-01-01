@@ -3,10 +3,11 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { Avatar } from "@/components/Icon";
 import { DateInput } from "@/components/DateInput";
+import { MiniBoard } from "@/components/MiniBoard";
 import { Shell } from "@/components/Shell";
 import { Skeleton } from "@/components/Skeleton";
 import { api, endOfDay, fmtDate, fmtDue, localDay, useApi, type GroupView } from "@/lib/client";
-import { CENTER, completedLines } from "@/lib/lines";
+import { completedLines } from "@/lib/lines";
 import { themeColor } from "@/lib/themes";
 
 function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
@@ -97,11 +98,7 @@ function Group({ groupId }: { groupId: string }) {
         const bingos = completedLines(ticked).length;
         return (
           <Link key={m.membershipId} href={`/g/${groupId}/m/${m.membershipId}`} className="card row" style={{ textDecoration: "none", color: "inherit", gap: "0.875rem" }}>
-            <div className="mini" aria-hidden="true">
-              {Array.from({ length: 25 }, (_, p) => (
-                <i key={p} style={{ background: p === CENTER ? "var(--gold)" : ticked.has(p) ? color : undefined }} />
-              ))}
-            </div>
+            <MiniBoard color={color} ticked={ticked} entered={m.board?.status === "locked" ? 0 : m.board?.entered} />
             <div className="stack grow" style={{ gap: "0.25rem" }}>
               <span className="row" style={{ gap: "0.5rem" }}>
                 <Avatar name={m.name} color={color} small />
