@@ -14,7 +14,7 @@ of people; a second group is possible but unlikely.
 | Board | 5x5, centre is "Birthday" and free from day one |
 | Resolutions | 24 per board: 8 easy, 8 medium, 8 hard |
 | Placement | Server shuffles once at lock. Every row, column and diagonal gets at least 1 easy and at most 2 hard (`src/lib/shuffle.ts`) |
-| After lock | Wording and board color can change; position and difficulty cannot. Site admin can override |
+| After lock | Wording and color can change (the color is per group and also fills your profile circle); position and difficulty cannot. Site admin can override |
 | Icons | Agent with two tools: search the icon library, or draw a family-friendly icon when nothing fits. Output is sanitized; a default icon is the fallback |
 | Tick emails | Sent to the group 10 minutes after a tick; unticking inside that window cancels it. Settings just say an email follows; right after ticking, the app says others will hear shortly and offers Undo |
 | Monthly email | 1st of the month: progress, lines closest to bingo, easy goals still open |
