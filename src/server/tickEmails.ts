@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm";
 import { boards, events, groups, mailLog, memberships, resolutions, seasons, users } from "@/db/schema";
 import { completedLines } from "@/lib/lines";
 import { themeColor } from "@/lib/themes";
@@ -12,6 +12,18 @@ import { DAY } from "./tokens";
 const MAX_WAIT = 20 * 60 * 1000;
 /** News older than this (say, after email was broken for days) isn't sent at all. */
 const TOO_OLD = DAY;
+/** A note in `mail_log` whose email hasn't gone out by now belongs to a run that was cut short. */
+const CUT_SHORT = 5 * 60 * 1000;
+/** News emails in any 24 hours. Gmail stops at about 500, and sign-in links need some of those. */
+const DAILY_LIMIT = 300;
+
+/** One square is news once a day at most, however often it's ticked and taken back. */
+const tickKey = (resolutionId: string, tickedAt: Date) => `tick:${resolutionId}:${tickedAt.toISOString().slice(0, 10)}`;
+/** Has anyone been told about these ticks, or is someone being told right now? */
+export async function alreadyTold(ctx: Ctx, ticks: { resolutionId: string; tickedAt: Date }[]): Promise<boolean> {
+  if (!ticks.length) return false;
+  return (await ctx.db.select({ id: mailLog.id }).from(mailLog).where(inArray(mailLog.key, ticks.map((t) => tickKey(t.resolutionId, t.tickedAt)))).limit(1)).length > 0;
+}
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -82,9 +94,9 @@ const refused = (err: unknown) => {
 };
 
 /**
- * Send the news about every tick whose undo time has passed. Safe to run at any moment, twice, or
- * after a crash: `mail_log` records each person before their email leaves. Throws if some emails
- * didn't get out, so the queue tries again; only those people are tried again.
+ * Send the news about every tick whose undo time has passed. Safe to run at any moment, twice at once, or
+ * after a crash: `mail_log` notes each person before their email leaves, and again once it has. Throws if
+ * some emails didn't get out, so the queue tries again; only those people are tried again.
  */
 export async function sendTickEmails(ctx: Ctx): Promise<number> {
   const now = ctx.now().getTime();
@@ -92,11 +104,10 @@ export async function sendTickEmails(ctx: Ctx): Promise<number> {
     .update(events)
     .set({ emailStatus: "none" })
     .where(and(eq(events.emailStatus, "pending"), lt(events.emailDueAt, new Date(now - TOO_OLD))));
+  const [{ today }] = await ctx.db.select({ today: count() }).from(mailLog).where(gt(mailLog.sentAt, new Date(now - DAY)));
+  const tally = { sent: 0, failed: 0, left: DAILY_LIMIT - today };
 
-  const byOwner = Map.groupBy(await queued(ctx), (q) => q.owner.id);
-  let sent = 0;
-  let failed = 0;
-  for (const [ownerId, ticks] of byOwner) {
+  for (const [ownerId, ticks] of Map.groupBy(await queued(ctx), (q) => q.owner.id)) {
     const due = ticks.filter((t) => (t.dueAt?.getTime() ?? 0) <= now);
     const waiting = ticks.filter((t) => !due.includes(t));
     if (!due.length) continue;
@@ -105,57 +116,77 @@ export async function sendTickEmails(ctx: Ctx): Promise<number> {
     if (waiting.length && longest < MAX_WAIT) continue;
 
     const news = due.filter((t) => t.completedAt && !t.removedAt);
-    const result = await tellAbout(ctx, news, ownerId, new Set(waiting.map((t) => t.resolutionId)));
-    sent += result.sent;
-    failed += result.failed;
-    if (!result.failed) {
+    if (await tellAbout(ctx, news, ownerId, new Set(waiting.map((t) => t.resolutionId)), tally)) {
       await ctx.db
         .update(events)
         .set({ emailStatus: "sent" })
         .where(and(inArray(events.id, due.map((t) => t.id)), eq(events.emailStatus, "pending")));
     }
   }
-  if (failed) throw new Error(`${plural(failed, "tick email")} could not be sent`);
-  return sent;
+  if (tally.left <= 0) console.warn("tick emails: reached the daily limit; the rest wait for the next run");
+  if (tally.failed) throw new Error(`${plural(tally.failed, "tick email")} could not be sent`);
+  return tally.sent;
 }
 
-/** One person's finished resolutions, told to everyone they share those groups with. */
-async function tellAbout(ctx: Ctx, news: Queued[], ownerId: string, notYet: Set<string>) {
-  let sent = 0;
-  let failed = 0;
+/**
+ * One person's finished resolutions, told to everyone they share those groups with. True once nobody is
+ * left to tell: not if an email failed, the day's limit was reached, or another run is still at it.
+ */
+async function tellAbout(ctx: Ctx, news: Queued[], ownerId: string, notYet: Set<string>, tally: { sent: number; failed: number; left: number }): Promise<boolean> {
+  let finished = true;
   const people = Map.groupBy(await audience(ctx, [...new Set(news.map((n) => n.groupId))], ownerId), (a) => a.user.id);
-  const pictures = new Map<string, Awaited<ReturnType<typeof boardNow>>>();
+  const pictures = new Map<string, Set<number>>();
   for (const memberOf of people.values()) {
     const { user } = memberOf[0];
     const mine = new Set(memberOf.map((a) => a.groupId));
     // The same words ticked in two groups are one piece of news for someone who's in both.
     const heard = new Set<string>();
     for (const inGroup of Map.groupBy(news.filter((n) => mine.has(n.groupId)), (n) => n.groupId).values()) {
-      // Once a day at most for one square, however often it's ticked and taken back.
-      const keyOf = (n: Queued) => `tick:${n.resolutionId}:${n.tickedAt.toISOString().slice(0, 10)}`;
+      if (tally.left <= 0) return false;
+      const now = ctx.now();
+      const keyOf = (n: Queued) => tickKey(n.resolutionId, n.tickedAt);
+      const wanted = [...new Set(inGroup.map(keyOf))];
+      // Takes the note if nobody has it, or if whoever had it never got as far as sending.
       const claimed = await ctx.db
         .insert(mailLog)
-        .values([...new Set(inGroup.map(keyOf))].map((key) => ({ userId: user.id, key, createdAt: ctx.now() })))
-        .onConflictDoNothing()
+        .values(wanted.map((key) => ({ userId: user.id, key, createdAt: now })))
+        .onConflictDoUpdate({ target: [mailLog.userId, mailLog.key], set: { createdAt: now }, setWhere: and(isNull(mailLog.sentAt), lt(mailLog.createdAt, new Date(now.getTime() - CUT_SHORT))) })
         .returning({ key: mailLog.key });
-      const keys = new Set(claimed.map((c) => c.key));
-      const fresh = inGroup.filter((n, i) => keys.has(keyOf(n)) && inGroup.findIndex((o) => o.resolutionId === n.resolutionId) === i && !heard.has(sameKey(n.text)));
+      const keys = claimed.map((c) => c.key);
+      if (keys.length < wanted.length) {
+        // Only a note that says "sent" counts. One that's gone belonged to a run whose email just failed.
+        const others = wanted.filter((k) => !keys.includes(k));
+        const [{ told }] = await ctx.db.select({ told: count() }).from(mailLog).where(and(eq(mailLog.userId, user.id), inArray(mailLog.key, others), isNotNull(mailLog.sentAt)));
+        if (told < others.length) finished = false;
+      }
+      if (!keys.length) {
+        for (const n of inGroup) heard.add(sameKey(n.text));
+        continue;
+      }
+      const ours = and(eq(mailLog.userId, user.id), inArray(mailLog.key, keys));
+      const fresh = inGroup.filter((n, i) => keys.includes(keyOf(n)) && inGroup.findIndex((o) => o.resolutionId === n.resolutionId) === i && !heard.has(sameKey(n.text)));
       for (const n of inGroup) heard.add(sameKey(n.text));
-      if (!fresh.length) continue;
-      const boardId = fresh[0].boardId;
-      if (!pictures.has(boardId)) pictures.set(boardId, await boardNow(ctx, boardId, notYet));
       try {
-        await sendOne(ctx, user, fresh, pictures.get(boardId)!);
-        sent++;
+        if (fresh.length) {
+          const { boardId } = fresh[0];
+          if (!pictures.has(boardId)) pictures.set(boardId, await boardNow(ctx, boardId, notYet));
+          tally.left--;
+          await sendOne(ctx, user, fresh, pictures.get(boardId)!);
+          tally.sent++;
+        }
       } catch (err) {
         console.error(`tick email to user ${user.id} failed`, err instanceof Error ? err.message : err);
-        if (refused(err)) continue;
-        failed++;
-        await ctx.db.delete(mailLog).where(and(eq(mailLog.userId, user.id), inArray(mailLog.key, [...keys])));
+        if (!refused(err)) {
+          tally.failed++;
+          finished = false;
+          await ctx.db.delete(mailLog).where(ours);
+          continue;
+        }
       }
+      await ctx.db.update(mailLog).set({ sentAt: ctx.now() }).where(ours);
     }
   }
-  return { sent, failed };
+  return finished;
 }
 
 /** Ticked squares on a board, leaving out those that can still be undone without anyone hearing. */

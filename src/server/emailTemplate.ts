@@ -25,7 +25,7 @@ export function oneLine(text: string, max: number): string {
   return clean.length > max ? `${[...clean].slice(0, max - 1).join("").trimEnd()}\u2026` : clean;
 }
 /** Mail apps turn "example.com" into a link by themselves. A zero-width space stops them without showing. */
-const unlink = (s: string) => s.replace(/:\/\//g, ":\u200B//").replace(/([\p{L}\p{N}])\.(?=\p{L}{2})/gu, "$1.\u200B").replace(/@/g, "@\u200B");
+const unlink = (s: string) => s.replace(/:\/\//g, ":\u200B//").replace(/([\p{L}\p{N}][.\u3002\uFF0E\uFF61])(?=\p{L}{2})/gu, "$1\u200B").replace(/@/g, "@\u200B");
 
 /** A small picture of someone's board, drawn with a table because that's what mail apps show. */
 export type BoardPicture = {

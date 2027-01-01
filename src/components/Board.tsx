@@ -100,6 +100,10 @@ export function Board({
   const next = closest[0];
   const hintSet = new Set(next && next.missing.length <= 2 ? next.missing : []);
 
+  const leaveSoon = (ms: number) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setParty(null), ms);
+  };
   async function setDone(sq: Square, value: boolean) {
     if (busy.has(sq.id)) return;
     mark(sq.id, true);
@@ -121,8 +125,7 @@ export function Board({
         const news = !r.tells ? "" : value ? " The others will hear shortly." : " Nobody was told.";
         setParty({ n: !value ? 0 : r.newBingos > 0 ? 2 : 1, text: text + also + news, undo: value ? sq : null });
         setPartyId((n) => n + 1);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setParty(null), value ? 7000 : 4500);
+        leaveSoon(value ? 7000 : 4500);
       }
     } catch (e) {
       fail(sq, e);
@@ -307,7 +310,8 @@ export function Board({
       )}
       {party && (
         <>
-          <div className="toast tick-toast">
+          {/* Stays for as long as someone is on it, so Undo doesn't vanish from under them. */}
+          <div className="toast tick-toast" onPointerEnter={() => clearTimeout(timer.current)} onFocus={() => clearTimeout(timer.current)} onPointerLeave={() => leaveSoon(3000)} onBlur={() => leaveSoon(3000)}>
             <span role="status">{party.text}</span>
             {party.undo && <button onClick={() => setDone(party.undo!, false)}>Undo</button>}
           </div>
