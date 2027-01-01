@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { api, fmtDate, type Me } from "@/lib/client";
+import { api, fmtWhen, type Me } from "@/lib/client";
 import { Address } from "./Invite";
 
 /**
@@ -61,8 +61,12 @@ export function ConfirmEmail({ me, reload }: { me: Me; reload: () => void }) {
 /**
  * In the same place, once the link has been opened: the account was already in use in another browser,
  * from before anyone had shown the address was theirs. That browser is on hold until this is answered.
+ *
+ * Someone who joined in one browser and opened the link in another gets a plain question. Someone who had
+ * to ask for a link, because the address was already taken, may have joined "on another browser" a minute
+ * ago and still not be the one who was there first. They're told both times, and "no" is the main answer.
  */
-export function OtherBrowser({ me, since, reload }: { me: Me; since: string; reload: () => void }) {
+export function OtherBrowser({ me, other: { since, askedAt }, reload }: { me: Me; other: NonNullable<Me["otherBrowser"]>; reload: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function answer(mine: boolean) {
@@ -76,13 +80,19 @@ export function OtherBrowser({ me, since, reload }: { me: Me; since: string; rel
     setBusy(false);
     reload();
   }
-  const time = new Date(since).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const yes = <button key="yes" className={askedAt ? "pill" : "pill solid"} disabled={busy} onClick={() => answer(true)}>Yes, that was me</button>;
+  const no = <button key="no" className={askedAt ? "pill solid" : "pill"} disabled={busy} onClick={() => answer(false)}>{askedAt ? "No, not me" : "No"}</button>;
   return (
     <section className="confirm" aria-label="Another browser">
-      <p role="status">{err ?? <><strong>Did you join on another browser?</strong> Somebody used your address there on {fmtDate(since)} at {time}. That browser is paused until you say.</>}</p>
+      <p role="status">
+        {err ?? (askedAt ? (
+          <><strong>Did you also join {fmtWhen(since)}?</strong> Somebody was already using your address when you asked for a link {fmtWhen(askedAt)}. That browser is paused until you say.</>
+        ) : (
+          <><strong>Did you join on another browser?</strong> Somebody used your address there {fmtWhen(since)}. That browser is paused until you say.</>
+        ))}
+      </p>
       <span className="acts">
-        <button className="pill solid" disabled={busy} onClick={() => answer(true)}>Yes, that was me</button>
-        <button className="pill" disabled={busy} onClick={() => answer(false)}>No</button>
+        {askedAt ? [no, yes] : [yes, no]}
       </span>
     </section>
   );

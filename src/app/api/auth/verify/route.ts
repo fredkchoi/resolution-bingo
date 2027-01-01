@@ -3,6 +3,9 @@ import { safeScreen, signInWithToken } from "@/server/auth";
 import { AppError } from "@/server/context";
 import { getCtx, SESSION_COOKIE, setSession } from "@/server/runtime";
 
+/** Some mail scanners knock on links like this. Only really opening one counts. */
+export const HEAD = () => new Response(null);
+
 /** Target of every emailed sign-in link: sets the session cookie and lands on the app. */
 export async function GET(req: Request) {
   const here = new URL(req.url);

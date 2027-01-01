@@ -3,6 +3,7 @@ import { use, useEffect, useState } from "react";
 import { BusyButton } from "@/components/BusyButton";
 import { BadLink, CheckInbox, InviteLoading, InvitePage, PersonFields, SignedInAs, type Emailed, type You } from "@/components/Invite";
 import { api, useApi } from "@/lib/client";
+import { keepInvite } from "@/lib/drafts";
 
 /** Opened from a group's invite link. New people are signed in as they join; see letIn in server/groups. */
 export default function Page({ params }: { params: Promise<{ code: string }> }) {
@@ -25,7 +26,10 @@ export default function Page({ params }: { params: Promise<{ code: string }> }) 
     try {
       const r = await api<{ groupId: string; signedIn: boolean; email: Emailed }>("/api/join", { body: { inviteCode: code, ...(you ? { as: you.id } : { person: { name, email } }) } });
       // Stays busy until the next page is here. `replace`, so Back doesn't lead to a form that's done with.
-      if (r.signedIn) return window.location.replace(`/g/${r.groupId}`);
+      if (r.signedIn) {
+        keepInvite(`/join/${encodeURIComponent(code)}`);
+        return window.location.replace(`/g/${r.groupId}`);
+      }
       setAsked(r.email);
     } catch (e) {
       setErr((e as Error).message);

@@ -35,14 +35,20 @@ async function findOrCreateUser(ctx: Ctx, person: Person, adoptName = false): Pr
   return { user, created: false };
 }
 
+type Entered = { user: User; session: string | null };
+/** The account for a filled-in form, with a session if it's brand new. Made together, so nobody can get to the account in between. */
+async function enter(ctx: Ctx, person: Person, adoptName = false): Promise<Entered> {
+  const { user, created } = await findOrCreateUser(ctx, person, adoptName);
+  return { user, session: created && !ctx.siteAdminEmails.includes(user.email) ? await startSession(ctx, user.id) : null };
+}
+
 /**
  * Let someone in after they joined or started a group. A brand new account is signed in on the spot, and
  * the emailed link is their way back. An account that already existed has to use the emailed link, or
  * anyone with an invite could type somebody else's address and be them. The same goes for the site admin's.
  */
-async function letIn(ctx: Ctx, { user, created }: { user: User; created: boolean }, groupName: string, to: string): Promise<{ session: string | null; email: "sent" | "wait" | "failed" }> {
-  if (!created || ctx.siteAdminEmails.includes(user.email)) return { session: null, email: await emailWayIn(ctx, user, to) };
-  const session = await startSession(ctx, user.id);
+async function letIn(ctx: Ctx, { user, session }: Entered, groupName: string, to: string): Promise<{ session: string | null; email: "sent" | "wait" | "failed" }> {
+  if (!session) return { session, email: await emailWayIn(ctx, user, to) };
   await ctx.afterReply(() => sendWelcomeEmail(ctx, user, { groupName, to }).catch((err) => console.error("welcome email failed", err)));
   return { session, email: "sent" };
 }
@@ -144,13 +150,12 @@ export async function createGroupDirectly(
   });
   if (admin.id === me.id) return { group, emailSent: null };
   // If nobody has shown that address is theirs yet, whoever is using the account has to open this email to run the group.
-  await holdUnconfirmed(ctx, admin);
-  let emailSent = true;
+  await holdUnconfirmed(ctx, admin.id);
+  let emailSent = false;
   try {
-    await sendRunGroupEmail(ctx, admin, me.name, group.name);
+    emailSent = await sendRunGroupEmail(ctx, admin, me.name, group.name);
   } catch (err) {
     console.error("group admin email failed", err);
-    emailSent = false;
   }
   return { group, emailSent };
 }
@@ -170,6 +175,11 @@ export async function setRole(
     await tx.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId)).for("update");
     const m = await loadMember(t, groupId, membershipId);
     if (m.removedAt) throw new AppError(409, "removed", "Add this person back to the group first.");
+    if (role === "admin") {
+      // Anyone with the invite could have typed their address, and may be the one using the account.
+      const [who] = await tx.select({ name: users.name, confirmed: users.emailConfirmedAt }).from(users).where(eq(users.id, m.userId));
+      if (!who?.confirmed) throw new AppError(409, "unconfirmed", `${who?.name ?? "This person"} hasn\u2019t opened the link we emailed them yet. Ask them to, then try again.`);
+    }
     if (role === "member" && m.role === "admin") {
       const admins = await tx
         .select({ id: memberships.id })
@@ -209,15 +219,15 @@ export async function createGroup(
       )
       .returning();
     if (!link) throw new AppError(403, "bad_link", "This link has been used or has expired. Ask for a new one.");
-    const who = "user" in input.admin ? { user: input.admin.user, created: false } : await findOrCreateUser(t, input.admin, true);
+    const who = "user" in input.admin ? { user: input.admin.user, session: null } : await enter(t, input.admin, true);
     const { group, season } = await insertGroup(t, { ...input, groupName }, who.user.id);
     await tx
       .update(groupCreateLinks)
       .set({ usedByGroupId: group.id, token: null })
       .where(eq(groupCreateLinks.id, link.id));
-    return { group, season, user: who.user, created: who.created };
+    return { group, season, ...who };
   });
-  if ("user" in input.admin) return { ...result, session: null, email: null };
+  if ("user" in input.admin) return { ...result, email: null };
   return { ...result, ...(await letIn(ctx, result, groupName, `/g/${result.group.id}/group`)) };
 }
 
@@ -235,7 +245,7 @@ export async function joinGroup(ctx: Ctx, input: { inviteCode: string; person: P
       const lately = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.groupId, group.id), gt(memberships.createdAt, new Date(ctx.now().getTime() - 60 * 60 * 1000))));
       if (lately.length >= JOINS_PER_HOUR) throw new AppError(409, "busy", "A lot of people have joined just now. Please try again in an hour.");
     }
-    const who = "user" in input.person ? { user: input.person.user, created: false } : await findOrCreateUser(t, input.person);
+    const who = "user" in input.person ? { user: input.person.user, session: null } : await enter(t, input.person);
     const [existing] = await tx
       .select()
       .from(memberships)

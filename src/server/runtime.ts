@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { after } from "next/server";
 import nodemailer, { type Transporter } from "nodemailer";
 import { getDb } from "@/db";
-import { getViewer, type Viewer } from "./auth";
+import { getViewer, onHold, type Viewer } from "./auth";
 import { AppError, type Ctx, hasPgCode } from "./context";
 import { labelWithClaude } from "./labels";
 import { sendTickEmails } from "./tickEmails";
@@ -113,8 +113,10 @@ export async function setSession(req: Request, session: string) {
 
 export async function requireViewer(ctx: Ctx): Promise<Viewer> {
   const viewer = await maybeViewer(ctx);
-  if (!viewer) throw new AppError(401, "signed_out", "Please sign in.");
-  return viewer;
+  if (viewer) return viewer;
+  const email = await onHold(ctx, (await cookies()).get(SESSION_COOKIE)?.value);
+  if (email) throw new AppError(401, "on_hold", `The link we sent to ${email} was opened in another browser.`);
+  throw new AppError(401, "signed_out", "Please sign in.");
 }
 
 /**

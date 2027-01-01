@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { users } from "@/db/schema";
-import { answerOtherBrowser, confirmEmailAgain, getViewer, otherBrowser, requestSignIn, signInWithToken, type Viewer } from "./auth";
-import { createGroup, createGroupDirectly, createGroupLink, getGroupView, groupLinkPreview, invitePreview, joinGroup, removeMember } from "./groups";
+import { answerOtherBrowser, confirmEmailAgain, getViewer, holdUnconfirmed, onHold, otherBrowser, requestSignIn, signInWithToken, type Viewer } from "./auth";
+import { createGroup, createGroupDirectly, createGroupLink, getGroupView, groupLinkPreview, invitePreview, joinGroup, removeMember, setRole } from "./groups";
 import { testCtx } from "./testing";
 
 const START = new Date("2027-01-02T12:00:00Z").getTime();
@@ -136,31 +136,65 @@ describe("someone who got in first with another person's address", () => {
     await join("Mom"); // the real one: an account exists, so she's emailed
     const mom = await open("mom@example.com");
     expect(await viewer(stranger)).toBeNull();
-    expect(await otherBrowser(t.ctx, mom.user.id)).toEqual(new Date(START));
+    expect(await otherBrowser(t.ctx, mom.user)).toEqual({ since: new Date(START), askedAt: new Date(START + 5 * 60_000) });
     await answerOtherBrowser(t.ctx, mom, false);
     expect(await viewer(stranger)).toBeNull();
-    expect(await otherBrowser(t.ctx, mom.user.id)).toBeNull();
+    expect(await otherBrowser(t.ctx, mom.user)).toBeNull();
     // Opening the link again later holds nobody.
     const again = await open("mom@example.com");
     expect(await getViewer(t.ctx, undefined)).toBeNull();
     expect(again.user.id).toBe(mom.user.id);
-    expect(await otherBrowser(t.ctx, mom.user.id)).toBeNull();
+    expect(await otherBrowser(t.ctx, mom.user)).toBeNull();
   });
 
   it("gets back in if it was the same person all along", async () => {
     const first = (await join("Ying")).session!;
+    expect(await onHold(t.ctx, first)).toBeNull();
     const ying = await open("ying@example.com");
     expect(await viewer(first)).toBeNull();
+    expect(await onHold(t.ctx, first)).toBe("ying@example.com");
+    // She never had to ask to be let in, so she's asked the plain question.
+    expect(await otherBrowser(t.ctx, ying.user)).toEqual({ since: new Date(START), askedAt: null });
     await answerOtherBrowser(t.ctx, ying, true);
     expect((await viewer(first)).user.id).toBe(ying.user.id);
-    expect(await otherBrowser(t.ctx, ying.user.id)).toBeNull();
+    expect(await otherBrowser(t.ctx, ying.user)).toBeNull();
   });
 
   it("isn't asked about when the link is opened in the same browser", async () => {
     const first = (await join("Ying")).session!;
     const ying = await viewer(await signInWithToken(t.ctx, t.lastToken("ying@example.com")!, first));
-    expect(await otherBrowser(t.ctx, ying.user.id)).toBeNull();
+    expect(await otherBrowser(t.ctx, ying.user)).toBeNull();
     expect(await viewer(first)).toBeNull(); // replaced by the new one
+  });
+
+  it("can't hide that the real person asked by using up the emails first", async () => {
+    const stranger = await viewer((await join("Mom")).session);
+    at(1.5);
+    await confirmEmailAgain(t.ctx, stranger);
+    at(3);
+    await confirmEmailAgain(t.ctx, stranger);
+    at(5);
+    expect((await join("Mom")).email).toBe("wait");
+    const mom = await open("mom@example.com");
+    expect((await otherBrowser(t.ctx, mom.user))?.askedAt).toEqual(new Date(START + 5 * 60_000));
+    // What's asked later, with the address confirmed, doesn't count.
+    at(120);
+    await requestSignIn(t.ctx, "mom@example.com");
+    expect((await otherBrowser(t.ctx, (await open("mom@example.com")).user))?.askedAt).toEqual(new Date(START + 5 * 60_000));
+  });
+
+  it("isn't trusted with more until the address is confirmed", async () => {
+    const mom = await viewer((await join("Mom")).session);
+    const { membershipId } = (await getGroupView(t.ctx, fred, groupId)).members.find((m) => m.name === "Mom")!;
+    await expect(setRole(t.ctx, fred, groupId, membershipId, "admin")).rejects.toThrow("Mom hasn\u2019t opened the link");
+    t.ctx.siteAdminEmails.push("mom@example.com");
+    const session = (await join("Ying")).session;
+    expect((await viewer(session)).actor.isSiteAdmin).toBe(false);
+    await open("mom@example.com");
+    await setRole(t.ctx, fred, groupId, membershipId, "admin");
+    // Confirmed since this was read: nobody is put on hold.
+    await holdUnconfirmed(t.ctx, mom.user.id);
+    expect((await open("mom@example.com")).actor.isSiteAdmin).toBe(true);
   });
 
   it("can't vouch for themselves, or run a group in that person's name", async () => {
@@ -189,6 +223,15 @@ describe("before an address is confirmed", () => {
     at(4);
     await expect(confirmEmailAgain(t.ctx, ying, "other@example.com")).rejects.toThrow("already confirmed");
     expect((await t.ctx.db.select().from(users).where(eq(users.id, ying.user.id)))[0].email).toBe("ying@example.com");
+  });
+
+  it("sends nothing to an address that was corrected before the email went out", async () => {
+    const later: (() => Promise<void>)[] = [];
+    t.ctx.afterReply = (fn) => void later.push(fn);
+    const ying = await viewer((await join("Ying", "yng@example.com")).session);
+    await confirmEmailAgain(t.ctx, ying, "ying@example.com");
+    for (const send of later) await send();
+    expect(t.outbox.map((m) => m.to)).toEqual(["ying@example.com"]);
   });
 
   it("can't take over an address in use, or the site admin's, or send without end", async () => {

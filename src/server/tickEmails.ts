@@ -1,5 +1,5 @@
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm";
-import { boards, events, groups, mailLog, memberships, resolutions, seasons, users } from "@/db/schema";
+import { boards, events, groups, loginTokens, mailLog, memberships, resolutions, seasons, users } from "@/db/schema";
 import { completedLines } from "@/lib/lines";
 import { themeColor } from "@/lib/themes";
 import { sameKey } from "@/lib/words";
@@ -14,7 +14,7 @@ const MAX_WAIT = 20 * 60 * 1000;
 const TOO_OLD = DAY;
 /** A note in `mail_log` whose email hasn't gone out by now belongs to a run that was cut short. */
 const CUT_SHORT = 5 * 60 * 1000;
-/** News emails in any 24 hours. Gmail stops at about 500, and sign-in links need some of those. */
+/** News emails in any 24 hours, counted by the link each one carries. Gmail stops at about 500, and sign-in links need some of those. */
 const DAILY_LIMIT = 300;
 
 /** One square is news once a day at most, however often it's ticked and taken back. */
@@ -87,6 +87,8 @@ async function queued(ctx: Ctx) {
 }
 type Queued = Awaited<ReturnType<typeof queued>>[number];
 
+type Tally = { sent: number; failed: number; busy: boolean; left: number };
+
 /** The address was refused for good, so trying again won't help. */
 const refused = (err: unknown) => {
   const e = err as { responseCode?: number; command?: string };
@@ -96,7 +98,8 @@ const refused = (err: unknown) => {
 /**
  * Send the news about every tick whose undo time has passed. Safe to run at any moment, twice at once, or
  * after a crash: `mail_log` notes each person before their email leaves, and again once it has. Throws if
- * some emails didn't get out, so the queue tries again; only those people are tried again.
+ * some emails didn't get out, or another run may have stopped halfway, so the queue tries again; only
+ * those people are tried again.
  */
 export async function sendTickEmails(ctx: Ctx): Promise<number> {
   const now = ctx.now().getTime();
@@ -104,8 +107,8 @@ export async function sendTickEmails(ctx: Ctx): Promise<number> {
     .update(events)
     .set({ emailStatus: "none" })
     .where(and(eq(events.emailStatus, "pending"), lt(events.emailDueAt, new Date(now - TOO_OLD))));
-  const [{ today }] = await ctx.db.select({ today: count() }).from(mailLog).where(gt(mailLog.sentAt, new Date(now - DAY)));
-  const tally = { sent: 0, failed: 0, left: DAILY_LIMIT - today };
+  const [{ today }] = await ctx.db.select({ today: count() }).from(loginTokens).where(and(eq(loginTokens.kind, "notice"), gt(loginTokens.createdAt, new Date(now - DAY))));
+  const tally: Tally = { sent: 0, failed: 0, busy: false, left: DAILY_LIMIT - today };
 
   for (const [ownerId, ticks] of Map.groupBy(await queued(ctx), (q) => q.owner.id)) {
     const due = ticks.filter((t) => (t.dueAt?.getTime() ?? 0) <= now);
@@ -125,6 +128,7 @@ export async function sendTickEmails(ctx: Ctx): Promise<number> {
   }
   if (tally.left <= 0) console.warn("tick emails: reached the daily limit; the rest wait for the next run");
   if (tally.failed) throw new Error(`${plural(tally.failed, "tick email")} could not be sent`);
+  if (tally.busy) throw new Error("another run was still sending tick emails, or stopped halfway; checking again soon");
   return tally.sent;
 }
 
@@ -132,7 +136,7 @@ export async function sendTickEmails(ctx: Ctx): Promise<number> {
  * One person's finished resolutions, told to everyone they share those groups with. True once nobody is
  * left to tell: not if an email failed, the day's limit was reached, or another run is still at it.
  */
-async function tellAbout(ctx: Ctx, news: Queued[], ownerId: string, notYet: Set<string>, tally: { sent: number; failed: number; left: number }): Promise<boolean> {
+async function tellAbout(ctx: Ctx, news: Queued[], ownerId: string, notYet: Set<string>, tally: Tally): Promise<boolean> {
   let finished = true;
   const people = Map.groupBy(await audience(ctx, [...new Set(news.map((n) => n.groupId))], ownerId), (a) => a.user.id);
   const pictures = new Map<string, Set<number>>();
@@ -157,7 +161,10 @@ async function tellAbout(ctx: Ctx, news: Queued[], ownerId: string, notYet: Set<
         // Only a note that says "sent" counts. One that's gone belonged to a run whose email just failed.
         const others = wanted.filter((k) => !keys.includes(k));
         const [{ told }] = await ctx.db.select({ told: count() }).from(mailLog).where(and(eq(mailLog.userId, user.id), inArray(mailLog.key, others), isNotNull(mailLog.sentAt)));
-        if (told < others.length) finished = false;
+        if (told < others.length) {
+          finished = false;
+          tally.busy = true;
+        }
       }
       if (!keys.length) {
         for (const n of inGroup) heard.add(sameKey(n.text));
