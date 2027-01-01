@@ -136,6 +136,8 @@ export type Square = {
 };
 export type Me = {
   user: { id: string; name: string; nameIsPlaceholder: boolean; email: string; emailConfirmed: boolean; avatarColor: string; largeText: boolean; emailOnTicks: boolean; emailMonthly: boolean };
+  /** When another browser got into this account, if it's on hold until they say it was them. */
+  otherBrowser: string | null;
   isSiteAdmin: boolean;
   viewingAs: boolean;
   groups: { id: string; name: string; role: "admin" | "member" }[];
@@ -189,8 +191,7 @@ export const fmtDue = (iso: string) => {
 };
 
 const noop = () => () => {};
-/** A query-string value from the address bar (null while rendering on the server). */
-/** Null if it isn't in the address; undefined in the ready-made page, before there is an address to look at. */
+/** A query-string value from the address bar. Null if it isn't in the address; undefined in the ready-made page, before there is an address to look at. */
 export function useQueryParam(key: string): string | null | undefined {
   return useSyncExternalStore(
     noop,

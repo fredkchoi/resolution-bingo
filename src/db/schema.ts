@@ -176,6 +176,11 @@ export const sessions = pgTable("sessions", {
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
   tokenHash: text("token_hash").notNull().unique(),
+  /**
+   * Set when someone confirms the account's address from a different browser: this one was let in before
+   * anyone had shown the address was theirs, so it waits until they say it was them. See confirm in auth.
+   */
+  heldAt: timestamp("held_at", { withTimezone: true }),
   /** Site admin "view as": whose account this session is currently acting in. */
   actingAsUserId: uuid("acting_as_user_id").references(() => users.id, { onDelete: "set null" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),

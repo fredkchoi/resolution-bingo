@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cached, useApi, type Me } from "@/lib/client";
-import { ConfirmEmail } from "./ConfirmEmail";
+import { ConfirmEmail, OtherBrowser } from "./ConfirmEmail";
 import { Landing } from "./Landing";
 import { forgetBoards, keepBoards, Skeleton, useKnownGroups } from "./Skeleton";
 
@@ -155,7 +155,7 @@ export function Shell({ children }: { children: (me: Me, reloadMe: () => void) =
   return (
     <>
       <TopBar me={me} />
-      {!me.user.emailConfirmed && <ConfirmEmail me={me} reload={reload} />}
+      {!me.user.emailConfirmed ? <ConfirmEmail me={me} reload={reload} /> : me.otherBrowser && <OtherBrowser me={me} since={me.otherBrowser} reload={reload} />}
       {children(me, reload)}
     </>
   );

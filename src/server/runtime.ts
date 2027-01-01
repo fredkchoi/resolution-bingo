@@ -117,6 +117,24 @@ export async function requireViewer(ctx: Ctx): Promise<Viewer> {
   return viewer;
 }
 
+/**
+ * Whoever is signed in, if that's still the person the page was showing. Another tab may have signed
+ * someone else in since, and what this page sends must not land on their account.
+ */
+export async function requireSameViewer(ctx: Ctx, expected: string | undefined): Promise<Viewer> {
+  const viewer = await requireViewer(ctx);
+  if (expected && expected !== viewer.user.id) throw new AppError(409, "someone_else", "Someone else has signed in on this browser since. Reload the page and try again.");
+  return viewer;
+}
+
+type Joining = { person?: { name: string; email: string }; as?: string; name?: string; email?: string };
+/** The form that was filled in, or whoever is signed in. */
+export async function whoJoins(ctx: Ctx, b: Joining) {
+  if (b.person) return b.person;
+  if (b.name && b.email) return { name: b.name, email: b.email };
+  return requireSameViewer(ctx, b.as);
+}
+
 /** Wrap a route handler: JSON out, AppError and validation errors mapped to status codes. */
 export function api<A extends unknown[]>(fn: (ctx: Ctx, ...args: A) => Promise<unknown>) {
   return async (...args: A): Promise<Response> => {

@@ -63,6 +63,7 @@ boards, resolutions, login_tokens, sessions, events.
 - A new address typed on an invite or a create-a-group link is signed in straight away, and emailed a link for getting back in.
 - An address that already has an account always has to use the emailed link. Otherwise anyone with an invite could type someone else's address and be them. Same for the site admin's addresses.
 - Until the emailed link has been opened, a slim row under the menu offers to send it again or fix the address. Fixing it cancels the links sent to the old one.
+- Opening the emailed link for the first time confirms the address and puts every other browser in that account on hold (`sessions.held_at`), since anyone with an invite could have typed the address. The person is asked "Did you join on another browser?": Yes lets it back in, No signs it out.
 - Someone already signed in joins with one tap, or goes straight to the group if they're in it.
 
 ## Tick emails

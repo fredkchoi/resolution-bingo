@@ -223,6 +223,6 @@ async function sendOne(ctx: Ctx, user: User, news: Queued[], ticked: Set<number>
       footnote: `You're getting this because you're both in ${group}. The link signs you in, so please don't forward this email.`,
       footerLink: { label: "Stop these emails", url: `${link}&to=/me` },
     }),
-    "notice",
+    { kind: "notice" },
   );
 }

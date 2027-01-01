@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { users } from "@/db/schema";
-import { confirmEmailAgain, getViewer, requestSignIn, signInWithToken, type Viewer } from "./auth";
+import { answerOtherBrowser, confirmEmailAgain, getViewer, otherBrowser, requestSignIn, signInWithToken, type Viewer } from "./auth";
 import { createGroup, createGroupDirectly, createGroupLink, getGroupView, groupLinkPreview, invitePreview, joinGroup, removeMember } from "./groups";
 import { testCtx } from "./testing";
 
@@ -40,7 +40,7 @@ describe("joining from an invite", () => {
     at(5);
     const r = await join("Not Anthea", "anthea@example.com");
     expect(r.session).toBeNull();
-    expect(r.emailSent).toBe(true);
+    expect(r.email).toBe("sent");
     expect(r.user.name).toBe("Anthea");
     expect(to("anthea@example.com")).toHaveLength(2);
     expect(to("anthea@example.com")[1].text).toContain(`&to=/g/${groupId}`);
@@ -61,8 +61,8 @@ describe("joining from an invite", () => {
     const other = (await createGroupDirectly(t.ctx, fred, { groupName: "Runners", year: 2027, deadline: null, join: true })).group.id;
     const code = (await getGroupView(t.ctx, fred, other)).group.inviteCode!;
     t.outbox.length = 0;
-    expect(await invitePreview(t.ctx, code, ying)).toEqual({ groupName: "Runners", you: { name: "Ying", email: "ying@example.com" }, groupId: null });
-    expect(await joinGroup(t.ctx, { inviteCode: code, person: ying })).toMatchObject({ session: null, emailSent: null });
+    expect(await invitePreview(t.ctx, code, ying)).toEqual({ groupName: "Runners", you: { id: ying.user.id, name: "Ying", email: "ying@example.com", emailConfirmed: false }, groupId: null });
+    expect(await joinGroup(t.ctx, { inviteCode: code, person: ying })).toMatchObject({ session: null, email: null });
     expect(await invitePreview(t.ctx, code, ying)).toMatchObject({ groupId: other });
     expect(await invitePreview(t.ctx, code)).toEqual({ groupName: "Runners", you: null, groupId: null });
     expect(t.outbox).toEqual([]);
@@ -79,15 +79,23 @@ describe("joining from an invite", () => {
 
   it("can't be used to flood an inbox or fill a group", async () => {
     await join("Anthea");
+    const said = [];
     for (let n = 1; n <= 20; n++) {
       at(n);
-      await join("x", "anthea@example.com");
+      said.push((await join("x", "anthea@example.com")).email);
     }
-    expect(to("anthea@example.com")).toHaveLength(5);
-    at(120);
-    for (let n = 0; n < 40; n++) await join(`P${n}`);
+    // Three an hour while nobody has opened one; and the page is told when nothing was sent.
+    expect(to("anthea@example.com")).toHaveLength(3);
+    expect(said.slice(0, 3)).toEqual(["sent", "sent", "wait"]);
+    // All at once doesn't get round it.
+    at(90);
+    await Promise.all(Array.from({ length: 10 }, () => join("x", "anthea@example.com")));
+    expect(to("anthea@example.com")).toHaveLength(4);
+    at(180);
+    const crowd = await Promise.allSettled(Array.from({ length: 45 }, (_, n) => join(`P${n}`)));
+    expect(crowd.filter((r) => r.status === "fulfilled")).toHaveLength(30);
     await expect(join("One more")).rejects.toThrow("try again in an hour");
-    at(181);
+    at(241);
     expect((await join("One more", "more@example.com")).session).toBeTruthy();
   });
 });
@@ -111,13 +119,55 @@ describe("starting a group from a one-time link", () => {
     const ying = await viewer((await join("Ying")).session);
     t.outbox.length = 0;
     const mine = await createGroup(t.ctx, { ...input, token: await make(), admin: ying });
-    expect(mine).toMatchObject({ session: null, emailSent: null });
+    expect(mine).toMatchObject({ session: null, email: null });
     expect((await getGroupView(t.ctx, ying, mine.group.id)).myRole).toBe("admin");
     expect(t.outbox).toEqual([]);
     at(5);
     const r = await createGroup(t.ctx, { ...input, token: await make(), admin: { name: "Ying", email: "ying@example.com" } });
     expect(r.session).toBeNull();
     expect(to("ying@example.com")).toHaveLength(1);
+  });
+});
+
+describe("someone who got in first with another person's address", () => {
+  it("is put on hold once the real person opens the email, until they say it was them", async () => {
+    const stranger = (await join("Mom")).session!;
+    at(5);
+    await join("Mom"); // the real one: an account exists, so she's emailed
+    const mom = await open("mom@example.com");
+    expect(await viewer(stranger)).toBeNull();
+    expect(await otherBrowser(t.ctx, mom.user.id)).toEqual(new Date(START));
+    await answerOtherBrowser(t.ctx, mom, false);
+    expect(await viewer(stranger)).toBeNull();
+    expect(await otherBrowser(t.ctx, mom.user.id)).toBeNull();
+    // Opening the link again later holds nobody.
+    const again = await open("mom@example.com");
+    expect(await getViewer(t.ctx, undefined)).toBeNull();
+    expect(again.user.id).toBe(mom.user.id);
+    expect(await otherBrowser(t.ctx, mom.user.id)).toBeNull();
+  });
+
+  it("gets back in if it was the same person all along", async () => {
+    const first = (await join("Ying")).session!;
+    const ying = await open("ying@example.com");
+    expect(await viewer(first)).toBeNull();
+    await answerOtherBrowser(t.ctx, ying, true);
+    expect((await viewer(first)).user.id).toBe(ying.user.id);
+    expect(await otherBrowser(t.ctx, ying.user.id)).toBeNull();
+  });
+
+  it("isn't asked about when the link is opened in the same browser", async () => {
+    const first = (await join("Ying")).session!;
+    const ying = await viewer(await signInWithToken(t.ctx, t.lastToken("ying@example.com")!, first));
+    expect(await otherBrowser(t.ctx, ying.user.id)).toBeNull();
+    expect(await viewer(first)).toBeNull(); // replaced by the new one
+  });
+
+  it("can't vouch for themselves, or run a group in that person's name", async () => {
+    const stranger = (await join("Mom")).session!;
+    await expect(answerOtherBrowser(t.ctx, await viewer(stranger), true)).rejects.toThrow("Open the link");
+    await createGroupDirectly(t.ctx, fred, { groupName: "Runners", year: 2027, deadline: null, join: false, admin: { name: "Mom", email: "mom@example.com" } });
+    expect(await viewer(stranger)).toBeNull();
   });
 });
 
@@ -149,11 +199,12 @@ describe("before an address is confirmed", () => {
     t.ctx.siteAdminEmails.push("boss@example.com");
     await expect(confirmEmailAgain(t.ctx, ying, "boss@example.com")).rejects.toThrow("already has an account");
     expect(to("ying@example.com")).toHaveLength(1);
-    for (let n = 2; n <= 5; n++) {
-      at(n);
-      await confirmEmailAgain(t.ctx, { ...ying, user: { ...ying.user } }, `y${n}@example.com`);
-    }
-    at(6);
-    await expect(confirmEmailAgain(t.ctx, ying, "y6@example.com")).rejects.toThrow("Give it a few minutes");
+    // A corrected address doesn't have to wait, but there are only so many in an hour.
+    await confirmEmailAgain(t.ctx, ying, "y2@example.com");
+    await confirmEmailAgain(t.ctx, ying, "y3@example.com");
+    await expect(confirmEmailAgain(t.ctx, ying, "y4@example.com")).rejects.toThrow("wait an hour");
+    at(90);
+    const burst = await Promise.allSettled(Array.from({ length: 12 }, (_, n) => confirmEmailAgain(t.ctx, ying, `b${n}@example.com`)));
+    expect(burst.filter((r) => r.status === "fulfilled")).toHaveLength(3);
   });
 });

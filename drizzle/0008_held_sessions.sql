@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "held_at" timestamp with time zone;
