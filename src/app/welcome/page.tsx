@@ -11,7 +11,7 @@ import { forgetCopies } from "@/lib/drafts";
  */
 export default function Page() {
   const { data: me, error } = useApi<Me>("/api/me");
-  const signedOut = error?.status === 401;
+  const signedOut = error?.status === 401 && error.code !== "on_hold";
   useEffect(() => {
     // Signed in from another tab since this one opened. A full load picks the right front page.
     if (me) window.location.replace("/");

@@ -110,11 +110,16 @@ export async function sendWelcomeEmail(ctx: Ctx, user: User, { groupName, to, to
 /** This person's browsers that are on hold until they say whether it was them. */
 const waitingFor = (userId: string) => and(eq(sessions.userId, userId), isNotNull(sessions.heldAt), isNull(sessions.refusedAt));
 
-/** Someone with an account typed their address on an invite. "wait": they've been sent several already. */
-export async function emailWayIn(ctx: Ctx, user: User, to?: string): Promise<"sent" | "wait" | "failed"> {
-  // Noted even when no email goes out, or someone already in the account could use up the limit to hide that the real person asked.
+/** Somebody typed this person's address to be let in. It may decide what they're asked about another browser; see otherBrowser. */
+export async function noteAsked(ctx: Ctx, user: User): Promise<void> {
   const unanswered = ctx.db.select({ id: sessions.id }).from(sessions).where(waitingFor(user.id));
   await ctx.db.update(users).set({ askedToGetInAt: ctx.now() }).where(and(eq(users.id, user.id), or(isNull(users.emailConfirmedAt), exists(unanswered))));
+}
+
+/** Someone with an account typed their address on an invite. "wait": they've been sent several already. */
+export async function emailWayIn(ctx: Ctx, user: User, to?: string): Promise<"sent" | "wait" | "failed"> {
+  // Even when no email goes out, or someone already in the account could use up the limit to hide that the real person asked.
+  await noteAsked(ctx, user);
   const link = await newLink(ctx, user, { limit: true });
   if (link.token === null) return link.why === "too many" ? "wait" : link.why === "moved" ? "failed" : "sent";
   try {

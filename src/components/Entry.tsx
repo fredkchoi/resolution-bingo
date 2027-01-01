@@ -2,9 +2,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, fmtDue, useApi, type Me, type MyBoard, type OtherBoards } from "@/lib/client";
 import { DIFFICULTIES as DIFFS, toItems, type Diff, type DraftItem } from "@/lib/draft";
-import { forgetWrittenBefore, keepCopy, openDraft, writtenBefore } from "@/lib/drafts";
+import { forgetWrittenBefore, keepAlike, keepCopy, openDraft, writtenBefore } from "@/lib/drafts";
+import { holdStill } from "@/lib/steady";
+import { lineName, useAlike } from "@/lib/useAlike";
 import { sameKey } from "@/lib/words";
 import { AddFromOthers } from "./AddFromOthers";
+import { AlikeNote, alikeText, names } from "./AlikeNote";
 import { ColorPicker } from "./ColorPicker";
 import { Toast } from "./Toast";
 
@@ -36,6 +39,9 @@ export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedElsewhere]);
 
+  const alike = useAlike(initial.board.id, texts);
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const foot = useRef<HTMLDivElement>(null);
   const others = useApi<OtherBoards>(`${url}/others`).data?.boards ?? [];
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -104,6 +110,7 @@ export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me:
       await api(`/api/groups/${groupId}/board/lock`, { method: "POST", body: { seq: store.seq } });
       store.close();
       forgetWrittenBefore(me.user);
+      keepAlike(initial.board.id, []);
       onLocked();
     } catch (e) {
       const { code, message } = e as { code?: string; message: string };
@@ -162,36 +169,76 @@ export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me:
         ))}
       </div>
       <p className="muted">{HELP[tab]}</p>
+      <p className="sr-only" role="status">{alike.news && `${alike.latest}: ${Object.values(alikeText(alike.news, alike.latest)).join("")}`}</p>
       <div className="stack">
-        {texts[tab].map((value, i) => (
-          <label className="field" key={`${tab}-${i}`}>
-            {cap(tab)} {i + 1}
-            <input
-              value={value}
-              maxLength={140}
-              placeholder="Type a resolution"
-              onFocus={() => (store.active = { difficulty: tab, line: i })}
-              onBlur={() => (store.active = null)}
-              onChange={(e) => store.edit({ texts: { ...texts, [tab]: texts[tab].map((v, j) => (j === i ? e.target.value : v)) } })}
-            />
-          </label>
-        ))}
+        {texts[tab].map((value, i) => {
+          const line = lineName(tab, i);
+          const { marked, note } = alike.at(line, tab);
+          const write = (v: string) => {
+            alike.wroteOn(line);
+            store.edit({ texts: { ...texts, [tab]: texts[tab].map((old, j) => (j === i ? v : old)) } });
+          };
+          return (
+            <div className={`line${marked ? " has-alike" : ""}`} key={`${tab}-${i}`}>
+              <label className="field">
+                {line}
+                <input
+                  ref={(el) => void (inputs.current[i] = el)}
+                  value={value}
+                  maxLength={140}
+                  placeholder="Type a resolution"
+                  aria-describedby={note ? `alike-${i}` : undefined}
+                  onFocus={() => (store.active = { difficulty: tab, line: i })}
+                  onBlur={() => {
+                    store.active = null;
+                    alike.checkSoon();
+                  }}
+                  onChange={(e) => {
+                    const { value } = e.target;
+                    // This may take away a note further up.
+                    if (alike.groups.length) holdStill(() => write(value));
+                    else write(value);
+                  }}
+                />
+              </label>
+              {note && (
+                <AlikeNote
+                  id={`alike-${i}`}
+                  name={line}
+                  group={note}
+                  onKeep={(byKeyboard) => {
+                    if (byKeyboard) inputs.current[i]?.focus();
+                    alike.keep(note);
+                  }}
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
       {(lockProblem ?? problem) && <p className="error" role="alert">{lockProblem ?? problem}</p>}
-      {!confirming ? (
-        <button className="btn primary big" disabled={total < 24 || late} onClick={() => setConfirming(true)}>
-          Shuffle and lock my board ({total} of 24)
-        </button>
-      ) : (
-        <div className="card stack">
-          <strong>Lock your board?</strong>
-          <p className="muted">Squares are placed at random and can&rsquo;t be moved. You can still fix wording and change the color.</p>
-          <div className="row">
-            <button className="btn grow" onClick={() => setConfirming(false)} disabled={locking}>Not yet</button>
-            <button className="btn primary grow" onClick={lock} disabled={locking}>{locking ? "Shuffling…" : "Lock it"}</button>
+      <div className="stack" ref={foot}>
+        {!confirming ? (
+          <button className="btn primary big" disabled={total < 24 || late} onClick={() => holdStill(() => (alike.checkNow(), setConfirming(true)), foot.current)}>
+            Shuffle and lock my board ({total} of 24)
+          </button>
+        ) : (
+          <div className="card stack">
+            <strong>Lock your board?</strong>
+            <p className="muted">Squares are placed at random and can&rsquo;t be moved. You can still fix wording and change the color.</p>
+            {alike.groups.length > 0 && (
+              <p>
+                <strong>{alike.groups.length === 1 && alike.groups[0].lines.length === 2 ? "Two of these look alike: " : "Some of these look alike: "}</strong>
+                {alike.groups.slice(0, 3).map((g) => names(g.lines)).join("; ")}{alike.groups.length > 3 && `; and ${alike.groups.length - 3} more`}. That&rsquo;s fine if you meant it.
+              </p>
+            )}
+            <div className="row">
+              <button className="btn grow" onClick={() => setConfirming(false)} disabled={locking}>Not yet</button>
+              <button className="btn primary grow" onClick={lock} disabled={locking}>{locking ? "Shuffling…" : "Lock it"}</button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
       <p className="muted" style={{ textAlign: "center", fontSize: "0.875rem" }} aria-live="polite">
         {status === "saving" || status === "waiting" ? "Saving…" : status === "error" ? "Couldn't save. Trying again…" : status === "stuck" ? "Not saved." : "All changes saved."}
       </p>

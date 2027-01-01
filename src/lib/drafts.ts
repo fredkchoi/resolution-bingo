@@ -57,7 +57,7 @@ export function openDraft(loaded: MyBoard, url: string): DraftStore {
  * What someone wrote before they opened their emailed link. If they mistyped their address, whoever has it
  * can end up with the account, and this is how their words come along when they join again. Cards are
  * private while they're being written, and a browser can be shared, so it's only ever offered to an
- * unconfirmed account with the same name. The first one it's offered to (`heir`) keeps it.
+ * unconfirmed account with the same name. The last one it was offered to (`heir`) still gets it once confirmed.
  */
 type Copy = { user: string; name: string; at: number; items: DraftItem[]; heir?: string };
 type Person = { id: string; name: string; emailConfirmed: boolean };
@@ -75,15 +75,15 @@ const copies = (): [string, Copy][] => {
 };
 export const keepCopy = (boardId: string, { id, name }: Person, items: DraftItem[]) => storage.write(`copy:${boardId}`, items.length ? { user: id, name, at: Date.now(), items } : null);
 
-/** What this account's browser kept of it, for when it's on hold. */
+/** What this account's browser kept, its own or passed on from an earlier typo, for when it's on hold. */
 export function writtenAs(user: string | undefined): { name: string; items: DraftItem[] } | null {
-  const own = copies().map(([, c]) => c).filter((c) => c.user === user);
+  const own = copies().map(([, c]) => c).filter((c) => c.user === user || c.heir === user);
   return own.length ? { name: own[0].name, items: own.flatMap((c) => c.items) } : null;
 }
 /** What this person wrote here under an earlier account, newest first. */
 export function writtenBefore(me: Person): DraftItem[] {
-  const theirs = copies().filter(([, c]) => c.user !== me.id && (c.heir ? c.heir === me.id : !me.emailConfirmed && sameName(c.name, me.name)));
-  for (const [key, c] of theirs) if (!c.heir) storage.write(key, { ...c, heir: me.id });
+  const theirs = copies().filter(([, c]) => c.user !== me.id && (c.heir === me.id || (!me.emailConfirmed && sameName(c.name, me.name))));
+  for (const [key, c] of theirs) if (c.heir !== me.id) storage.write(key, { ...c, heir: me.id });
   return theirs.flatMap(([, c]) => c.items);
 }
 /** It has been put back, or isn't wanted. */
@@ -117,3 +117,10 @@ if (typeof window !== "undefined") {
     }
   });
 }
+
+/** Look-alike pairs someone has said are fine, by pairKey. They hold the wording, so locking or signing out clears them. */
+export const keptAlike = (boardId: string): string[] => {
+  const kept = storage.read(`fine:${boardId}`);
+  return Array.isArray(kept) ? kept.filter((k) => typeof k === "string") : [];
+};
+export const keepAlike = (boardId: string, keys: string[]) => storage.write(`fine:${boardId}`, keys.length ? keys : null);

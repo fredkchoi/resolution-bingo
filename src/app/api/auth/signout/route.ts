@@ -12,5 +12,6 @@ export const POST = api(async (ctx, req: Request) => {
   if (everywhere) await signOutEverywhere(ctx, (await requireViewer(ctx)).actor.id);
   // Works for a browser that's on hold too.
   else if (session) await signOut(ctx, session);
-  jar.delete(SESSION_COOKIE);
+  // No cookie came along: another site may be asking, so leave this browser as it is.
+  if (session) jar.delete(SESSION_COOKIE);
 });
