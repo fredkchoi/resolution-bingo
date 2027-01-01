@@ -2,9 +2,10 @@
 import Link from "next/link";
 import { use, useState } from "react";
 import { Avatar } from "@/components/Icon";
+import { DateInput } from "@/components/DateInput";
 import { Shell } from "@/components/Shell";
 import { Skeleton } from "@/components/Skeleton";
-import { api, endOfDay, fmtDate, fmtDue, localDay, MAX_DAY, MIN_DAY, useApi, type GroupView } from "@/lib/client";
+import { api, endOfDay, fmtDate, fmtDue, localDay, useApi, type GroupView } from "@/lib/client";
 import { CENTER, completedLines } from "@/lib/lines";
 import { themeColor } from "@/lib/themes";
 
@@ -39,7 +40,7 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
       <label className="field">
         Due date for everyone (optional)
         <span className="row">
-          <input type="date" className="grow" min={MIN_DAY} max={MAX_DAY} value={date} onChange={(e) => setTyped({ value: e.target.value, half: e.target.validity.badInput, over: view.season.deadline })} onBlur={(e) => (current || e.target.validity.badInput) && setTyped({ value: e.target.value, half: e.target.validity.badInput, over: view.season.deadline })} />
+          <DateInput value={date} onChange={(e) => setTyped({ value: e.target.value, half: e.target.validity.badInput, over: view.season.deadline })} onBlur={(e) => (current || e.target.validity.badInput) && setTyped({ value: e.target.value, half: e.target.validity.badInput, over: view.season.deadline })} />
           <button className="btn" disabled={end === view.season.deadline || Boolean(date && !end) || Boolean(current?.half)} onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: end } }), end ? `Due date is now ${fmtDate(end)}.` : "Due date removed.")}>Save</button>
         </span>
       </label>

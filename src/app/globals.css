@@ -66,6 +66,14 @@ button { cursor: pointer; }
 .field { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.875rem; font-weight: 600; }
 .field input, .field select { min-height: 3rem; border: 1px solid #8d93ab; border-radius: 0.75rem; padding: 0 0.875rem; font-size: 1rem; font-weight: 400; background: #fff; }
 
+.field { min-width: 0; }
+/* iPhones give date boxes a width and height of their own, which pushes them out of the card. */
+.date { position: relative; display: flex; flex: 1 1 auto; min-width: 0; }
+.date input { -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; max-width: 100%; }
+.date input::-webkit-date-and-time-value { text-align: left; min-height: 1.5em; line-height: 1.5; }
+@supports (-webkit-touch-callout: none) {
+  .date[data-empty]::after { content: "Pick a date"; position: absolute; left: 0.9375rem; top: 50%; transform: translateY(-50%); font-size: 1rem; font-weight: 400; color: #8b8d94; pointer-events: none; }
+}
 .choices { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
 .choices legend { font-size: 0.875rem; font-weight: 600; padding: 0; margin-bottom: 0.25rem; }
 .choices label { min-height: 2.75rem; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; }

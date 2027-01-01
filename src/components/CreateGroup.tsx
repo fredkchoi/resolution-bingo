@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { api, endOfDay, MAX_DAY, MIN_DAY } from "@/lib/client";
+import { api, endOfDay } from "@/lib/client";
 import { BusyButton } from "./BusyButton";
+import { DateInput } from "./DateInput";
 
 type Result = { groupId: string; groupName: string; emailSent: boolean | null };
 
@@ -51,9 +52,9 @@ export function CreateGroup({ groupIds, onCreated }: { groupIds: string[]; onCre
     <form className="card stack" style={{ maxWidth: "36rem" }} onSubmit={submit}>
       <h2 style={{ fontSize: "1.375rem" }}>Create a group</h2>
       <label className="field">Group name<input required maxLength={80} placeholder="The Smiths, Book club" value={f.groupName} onChange={set("groupName")} /></label>
-      <div className="row" style={{ alignItems: "flex-end" }}>
-        <label className="field grow">Year<input type="number" required min={2026} max={2100} value={f.year} onChange={set("year")} style={{ width: "100%" }} /></label>
-        <label className="field grow">Resolutions due by (optional)<input type="date" min={MIN_DAY} max={MAX_DAY} value={f.deadline} onChange={set("deadline")} style={{ width: "100%" }} /></label>
+      <div className="row wrap" style={{ alignItems: "flex-end" }}>
+        <label className="field" style={{ flex: "1 1 7rem" }}>Year<input type="number" required min={2026} max={2100} value={f.year} onChange={set("year")} style={{ width: "100%" }} /></label>
+        <label className="field" style={{ flex: "3 1 14rem" }}>Resolutions due by (optional)<DateInput value={f.deadline} onChange={set("deadline")} /></label>
       </div>
       <fieldset className="choices">
         <legend>Who runs it?</legend>

@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { BusyButton } from "@/components/BusyButton";
-import { api, endOfDay, MAX_DAY, MIN_DAY, useQueryParam } from "@/lib/client";
+import { DateInput } from "@/components/DateInput";
+import { api, endOfDay, useQueryParam } from "@/lib/client";
 
 /** Opened from a one-time link made by the site admin. */
 export default function Page() {
@@ -47,7 +48,7 @@ export default function Page() {
             <label className="field">Your name<input required maxLength={80} value={f.name} onChange={set("name")} /></label>
             <label className="field">Email<input type="email" required value={f.email} onChange={set("email")} /></label>
             <label className="field">Year<input type="number" required min={2026} max={2100} value={f.year} onChange={set("year")} /></label>
-            <label className="field">Resolutions due by (optional)<input type="date" min={MIN_DAY} max={MAX_DAY} value={f.deadline} onChange={set("deadline")} /></label>
+            <label className="field">Resolutions due by (optional)<DateInput value={f.deadline} onChange={set("deadline")} /></label>
             <BusyButton busy={busy} busyLabel="Creating your group…" disabled={!token}>Create group</BusyButton>
           </form>
         )}
