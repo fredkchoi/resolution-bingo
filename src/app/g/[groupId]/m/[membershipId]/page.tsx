@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect } from "react";
 import { Board } from "@/components/Board";
+import { Relabel } from "@/components/Relabel";
 import { Shell } from "@/components/Shell";
 import { Skeleton } from "@/components/Skeleton";
 import { WritingBoard } from "@/components/WritingBoard";
@@ -10,7 +11,7 @@ import { useApi, type GroupView, type Me } from "@/lib/client";
 import { themeColor } from "@/lib/themes";
 
 function MemberBoard({ groupId, membershipId, me }: { groupId: string; membershipId: string; me: Me }) {
-  const { data, error } = useApi<GroupView>(`/api/groups/${groupId}`);
+  const { data, error, reload } = useApi<GroupView>(`/api/groups/${groupId}`);
   const router = useRouter();
   // Your own board has a page of its own, where you can write and tick.
   const mine = data?.myMembershipId === membershipId;
@@ -29,7 +30,14 @@ function MemberBoard({ groupId, membershipId, me }: { groupId: string; membershi
       </Link>
       {m.board?.squares ? (
         // The site admin may tick on someone's behalf; everyone else just looks.
-        <Board squares={m.board.squares} ownerName={m.name} canEdit={me.isSiteAdmin} mine={false} defaultList={me.user.largeText} />
+        <Board
+          squares={m.board.squares}
+          ownerName={m.name}
+          canEdit={me.isSiteAdmin}
+          mine={false}
+          defaultList={me.user.largeText}
+          side={me.isSiteAdmin && <Relabel groupId={groupId} membershipId={membershipId} onDone={reload} />}
+        />
       ) : (
         <WritingBoard name={m.name} entered={m.board?.entered ?? 0} />
       )}

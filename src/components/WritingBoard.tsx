@@ -1,5 +1,5 @@
 import { CENTER } from "@/lib/lines";
-import { Icon } from "./Icon";
+import { Icon, Tick } from "./Icon";
 import { FILL_ORDER } from "./MiniBoard";
 
 /** A face-down card that fills up as someone writes. Shows how many, never what. */
@@ -12,7 +12,7 @@ export function WritingBoard({ name, entered }: { name: string; entered: number 
         {Array.from({ length: 25 }, (_, pos) => {
           if (pos === CENTER) return <div key={pos} className="tile center"><Icon name="star" /></div>;
           if (written.has(pos)) {
-            return <div key={pos} className="tile written" style={{ animationDelay: `${((pos % 5) + Math.floor(pos / 5)) * 0.12}s` }}><Icon name="check" /></div>;
+            return <div key={pos} className="tile written" style={{ animationDelay: `${((pos % 5) + Math.floor(pos / 5)) * 0.12}s` }}><Tick /></div>;
           }
           if (pos === next) {
             return (
