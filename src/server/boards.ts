@@ -203,7 +203,8 @@ async function labelBoard(ctx: Ctx, boardId: string) {
   const items = await ctx.db.select().from(resolutions).where(eq(resolutions.boardId, boardId));
   const labels = await labelsFor(ctx, items.map((i) => i.text));
   for (const [i, item] of items.entries()) {
-    await ctx.db.update(resolutions).set(labels[i]).where(eq(resolutions.id, item.id));
+    // Only if the wording is still what the label was written for.
+    await ctx.db.update(resolutions).set(labels[i]).where(and(eq(resolutions.id, item.id), eq(resolutions.text, item.text)));
   }
 }
 

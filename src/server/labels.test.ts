@@ -26,6 +26,10 @@ describe("fallbackLabel", () => {
     expect(icon("Improve cash flow")).toBe("coins");
     expect(icon("Full body check")).toBe("health");
     expect(icon("Play badminton for an hour")).toBe("racket");
+    expect(icon("Quit drinking")).toBe("glass");
+    expect(icon("Drink more water")).toBe("drop");
+    expect(icon("Give a presentation at work")).toBe("mic");
+    expect(icon("Share photos with family")).toBe("camera");
     expect(ICON_KEYS).not.toContain("check");
     expect(ICON_KEYS).not.toContain("star");
   });
@@ -57,6 +61,16 @@ describe("labelWithClaude", () => {
     ]);
     expect(sent[0].output_config.format.type).toBe("json_schema");
   });
+
+  it("gives up in time, even if the API asks for a long wait", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "test");
+    vi.stubGlobal("fetch", async () => Response.json({ type: "error", error: { type: "rate_limit_error", message: "busy" } }, { status: 429, headers: { "retry-after": "600" } }));
+    const real = AbortSignal.timeout;
+    const limit = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => real.call(AbortSignal, 200));
+    await expect(labelWithClaude(["Run 5K"])).rejects.toThrow();
+    expect(limit).toHaveBeenCalledWith(25_000);
+    limit.mockRestore();
+  }, 5_000);
 
   it("throws when thinking used up the room, or a label is missing", async () => {
     claudeSays(null, "max_tokens");
