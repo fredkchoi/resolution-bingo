@@ -256,13 +256,13 @@ describe("tick emails", () => {
 
   it("leaves room in the day's email for sign-in links", async () => {
     // Counted in emails: one about many squares is still one.
-    await t.ctx.db.insert(mailLog).values(Array.from({ length: 400 }, (_, i) => ({ userId: bo.user.id, key: `old:${i}`, sentAt: t.ctx.now() })));
-    await t.ctx.db.insert(loginTokens).values(Array.from({ length: 299 }, (_, i) => ({ userId: bo.user.id, tokenHash: `old:${i}`, kind: "notice", createdAt: t.ctx.now(), expiresAt: t.ctx.now() })));
+    const note = (key: string, ms: number) => ({ userId: bo.user.id, key, sentAt: new Date(START + ms) });
+    await t.ctx.db.insert(mailLog).values([...Array.from({ length: 298 }, (_, i) => note(`old:${i}`, i)), ...Array.from({ length: 24 }, (_, i) => note(`old:one email ${i}`, 999))]);
     await setDone(t.ctx, anthea, await goal(anthea, family.id, "easy goal 1"), true);
     at(11);
     expect(await sendTickEmails(t.ctx)).toBe(1);
     expect(await statuses()).toEqual(["pending"]);
-    await t.ctx.db.update(loginTokens).set({ createdAt: new Date(START - 24 * 60 * MIN) }).where(like(loginTokens.tokenHash, "old:%"));
+    await t.ctx.db.update(mailLog).set({ sentAt: new Date(START - 24 * 60 * MIN) }).where(like(mailLog.key, "old:%"));
     at(30);
     expect(await sendTickEmails(t.ctx)).toBe(1);
     expect(new Set(t.outbox.map((m) => m.to)).size).toBe(2);

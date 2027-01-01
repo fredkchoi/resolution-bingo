@@ -22,6 +22,8 @@ export class AppError extends Error {
     public status: 400 | 401 | 403 | 404 | 409,
     public code: string,
     message: string,
+    /** More for the page to go on. */
+    public details: Record<string, string> = {},
   ) {
     super(message);
   }

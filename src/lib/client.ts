@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { dropEarly, takeEarly } from "./firstLoad";
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  /** `about` is whose account it was about, when the browser is on hold. */
+  constructor(public status: number, public code: string, message: string, public about?: string) {
     super(message);
   }
 }
@@ -43,7 +44,7 @@ async function send<T>(path: string, method: string, body: unknown): Promise<T> 
     const data = await res.json().catch(() => ({}));
     // This browser was put on hold while a page was open. The frame around the page asks again, and says so.
     if (data.error === "on_hold" && path !== "/api/me") window.dispatchEvent(new Event("on-hold"));
-    if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.message ?? "Something went wrong.");
+    if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.message ?? "Something went wrong.", data.userId);
     return data as T;
   } finally {
     if (method !== "GET") {

@@ -1,4 +1,4 @@
-import { and, eq, gt, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, eq, exists, gt, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { loginTokens, sessions, users } from "@/db/schema";
 import { AppError, hasPgCode, normalizeEmail, type Ctx } from "./context";
 import { nameForEmail, renderEmail, type EmailContent } from "./emailTemplate";
@@ -107,10 +107,14 @@ export async function sendWelcomeEmail(ctx: Ctx, user: User, { groupName, to, to
   }), { token });
 }
 
+/** This person's browsers that are on hold until they say whether it was them. */
+const waitingFor = (userId: string) => and(eq(sessions.userId, userId), isNotNull(sessions.heldAt), isNull(sessions.refusedAt));
+
 /** Someone with an account typed their address on an invite. "wait": they've been sent several already. */
 export async function emailWayIn(ctx: Ctx, user: User, to?: string): Promise<"sent" | "wait" | "failed"> {
   // Noted even when no email goes out, or someone already in the account could use up the limit to hide that the real person asked.
-  await ctx.db.update(users).set({ askedToGetInAt: ctx.now() }).where(and(eq(users.id, user.id), isNull(users.emailConfirmedAt)));
+  const unanswered = ctx.db.select({ id: sessions.id }).from(sessions).where(waitingFor(user.id));
+  await ctx.db.update(users).set({ askedToGetInAt: ctx.now() }).where(and(eq(users.id, user.id), or(isNull(users.emailConfirmedAt), exists(unanswered))));
   const link = await newLink(ctx, user, { limit: true });
   if (link.token === null) return link.why === "too many" ? "wait" : link.why === "moved" ? "failed" : "sent";
   try {
@@ -229,29 +233,27 @@ export async function holdUnconfirmed(ctx: Ctx, userId: string): Promise<void> {
  * later. Someone who had to ask may well not be the one who was already there.
  */
 export async function otherBrowser(ctx: Ctx, user: User): Promise<{ since: Date; askedAt: Date | null } | null> {
-  const [s] = await ctx.db.select({ since: sessions.createdAt }).from(sessions).where(and(eq(sessions.userId, user.id), isNotNull(sessions.heldAt))).orderBy(sessions.createdAt).limit(1);
+  const [s] = await ctx.db.select({ since: sessions.createdAt }).from(sessions).where(waitingFor(user.id)).orderBy(sessions.createdAt).limit(1);
   const asked = user.askedToGetInAt;
   return s ? { since: s.since, askedAt: asked && asked > s.since ? asked : null } : null;
 }
 
-/** The address this browser got in with, if it's on hold. Otherwise null. */
-export async function onHold(ctx: Ctx, sessionToken: string | undefined): Promise<string | null> {
+/** Whose account this browser is on hold for. Otherwise null. */
+export async function onHold(ctx: Ctx, sessionToken: string | undefined): Promise<{ userId: string; email: string } | null> {
   if (!sessionToken) return null;
   const [s] = await ctx.db
-    .select({ email: users.email })
+    .select({ userId: users.id, email: users.email })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.tokenHash, hashToken(sessionToken)), gt(sessions.expiresAt, ctx.now()), isNotNull(sessions.heldAt)));
-  return s?.email ?? null;
+  return s ?? null;
 }
 
-/** "Was that you?" Yes lets the browsers on hold back in; no signs them out. */
+/** "Was that you?" Yes lets the browsers on hold back in; no keeps them out for good. */
 export async function answerOtherBrowser(ctx: Ctx, viewer: Viewer, mine: boolean): Promise<void> {
   // Only someone who has opened the emailed link can vouch for the others.
   if (!viewer.user.emailConfirmedAt) throw new AppError(403, "forbidden", "Open the link we emailed you first.");
-  const held = and(eq(sessions.userId, viewer.user.id), isNotNull(sessions.heldAt));
-  if (mine) await ctx.db.update(sessions).set({ heldAt: null }).where(held);
-  else await ctx.db.delete(sessions).where(held);
+  await ctx.db.update(sessions).set(mine ? { heldAt: null } : { refusedAt: ctx.now() }).where(waitingFor(viewer.user.id));
 }
 
 /** A new session for this person. Returns the token for their cookie. */

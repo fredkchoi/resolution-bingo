@@ -241,7 +241,8 @@ export async function joinGroup(ctx: Ctx, input: { inviteCode: string; person: P
     // Locked, so people joining at the same moment are counted one by one.
     const [group] = await tx.select().from(groups).where(eq(groups.inviteCode, input.inviteCode)).for("update");
     if (!group) throw new AppError(404, "bad_invite", "This invite link doesn't work any more. Ask for a new one.");
-    if (!("user" in input.person)) {
+    // Only new people count, so the limit never turns away someone whose address is already in use here.
+    if (!("user" in input.person) && !(await tx.select({ id: users.id }).from(users).where(eq(users.email, normalizeEmail(input.person.email)))).length) {
       const lately = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.groupId, group.id), gt(memberships.createdAt, new Date(ctx.now().getTime() - 60 * 60 * 1000))));
       if (lately.length >= JOINS_PER_HOUR) throw new AppError(409, "busy", "A lot of people have joined just now. Please try again in an hour.");
     }
