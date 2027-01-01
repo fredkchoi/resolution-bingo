@@ -26,6 +26,9 @@ describe("FIRST_LOAD", () => {
     for (const junk of [undefined, "{", "[1,2]", '"text"', "7", "null", { a: "odd" }]) expect(run("/", junk).shape, String(junk)).toBe("blocks");
     expect(run("/", {}, { blocked: true })).toMatchObject({ shape: "blocks", asked: ["/api/me"] });
   });
+  it("asks for nothing on pages opened from an invite, which look up their own link", () => {
+    for (const p of ["/join/abc", "/new-group"]) expect(run(p, { a: "locked" }).asked).toEqual([]);
+  });
   it("asks for nothing on the landing page, or once the app is running", () => {
     expect(run("/", {}, { app: false }).asked).toEqual([]);
     expect(run("/", { a: "locked" }, { started: true }).asked).toEqual([]);

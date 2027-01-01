@@ -38,6 +38,8 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(), // stored lower-cased
   /** When they first opened a link we emailed them. Until then the address may be a typo, so it gets no news. */
   emailConfirmedAt: timestamp("email_confirmed_at", { withTimezone: true }),
+  /** The last time somebody typed this address to be let in, before that or while another browser was on hold. See otherBrowser in auth. */
+  askedToGetInAt: timestamp("asked_to_get_in_at", { withTimezone: true }),
   name: text("name").notNull(),
   /** True only for an account auto-created from an email, until its owner types a name. */
   nameIsPlaceholder: boolean("name_is_placeholder").notNull().default(false),
@@ -176,6 +178,13 @@ export const sessions = pgTable("sessions", {
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
   tokenHash: text("token_hash").notNull().unique(),
+  /**
+   * Set when someone confirms the account's address from a different browser: this one was let in before
+   * anyone had shown the address was theirs, so it waits until they say it was them. See confirm in auth.
+   */
+  heldAt: timestamp("held_at", { withTimezone: true }),
+  /** They said it wasn't them. It stays on hold for good, rather than being deleted, so that browser can still say what happened. */
+  refusedAt: timestamp("refused_at", { withTimezone: true }),
   /** Site admin "view as": whose account this session is currently acting in. */
   actingAsUserId: uuid("acting_as_user_id").references(() => users.id, { onDelete: "set null" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),

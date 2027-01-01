@@ -129,8 +129,10 @@ describe("names", () => {
 
 describe("sign-in limits", () => {
   it("sends at most 5 link emails per person per hour", async () => {
+    await requestSignIn(t.ctx, "fred@example.com");
+    await signInWithToken(t.ctx, t.lastToken("fred@example.com")!); // an address nobody has confirmed gets 3
     for (let i = 0; i < 8; i++) {
-      t.setNow(new Date(Date.parse("2027-01-02T12:00:00Z") + i * 30_000));
+      t.setNow(new Date(Date.parse("2027-01-02T12:00:30Z") + i * 30_000));
       await requestSignIn(t.ctx, "fred@example.com");
     }
     expect(t.outbox).toHaveLength(5);
@@ -189,7 +191,7 @@ describe("groups", () => {
     const old = (await getGroupView(t.ctx, fred, group.id)).group.inviteCode!;
     await expect(rotateInviteCode(t.ctx, anthea, group.id)).rejects.toThrow("Group admin only");
     const fresh = await rotateInviteCode(t.ctx, fred, group.id);
-    await expect(joinGroup(t.ctx, { inviteCode: old, person: { name: "Mom", email: "mom@example.com" } })).rejects.toThrow("not valid");
+    await expect(joinGroup(t.ctx, { inviteCode: old, person: { name: "Mom", email: "mom@example.com" } })).rejects.toThrow("doesn't work any more");
     await joinGroup(t.ctx, { inviteCode: fresh, person: { name: "Mom", email: "mom@example.com" } });
   });
 

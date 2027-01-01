@@ -16,6 +16,7 @@ export async function testCtx() {
   const ctx: Ctx = {
     db: db as unknown as DB,
     sendMail: async (m) => void outbox.push(m),
+    afterReply: (fn) => fn(),
     wakeForTickEmails: async (ms) => void wakeUps.push(ms),
     now: () => now,
     appUrl: "https://bingo.test",

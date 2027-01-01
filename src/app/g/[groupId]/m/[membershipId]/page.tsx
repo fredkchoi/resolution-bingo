@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { use } from "react";
+import { useRouter } from "next/navigation";
+import { use, useEffect } from "react";
 import { Board } from "@/components/Board";
 import { Shell } from "@/components/Shell";
 import { Skeleton } from "@/components/Skeleton";
@@ -10,8 +11,14 @@ import { themeColor } from "@/lib/themes";
 
 function MemberBoard({ groupId, membershipId, me }: { groupId: string; membershipId: string; me: Me }) {
   const { data, error } = useApi<GroupView>(`/api/groups/${groupId}`);
+  const router = useRouter();
+  // Your own board has a page of its own, where you can write and tick.
+  const mine = data?.myMembershipId === membershipId;
+  useEffect(() => {
+    if (mine) router.replace(`/g/${groupId}`);
+  }, [mine, router, groupId]);
   if (error) return <main className="page narrow"><p className="error">{error.message}</p></main>;
-  if (!data) return <Skeleton />;
+  if (!data || mine) return <Skeleton />;
   const m = data.members.find((x) => x.membershipId === membershipId);
   if (!m) return <main className="page narrow"><p className="note">That person isn&rsquo;t in this group.</p></main>;
   return (
@@ -22,7 +29,7 @@ function MemberBoard({ groupId, membershipId, me }: { groupId: string; membershi
       </Link>
       {m.board?.squares ? (
         // The site admin may tick on someone's behalf; everyone else just looks.
-        <Board squares={m.board.squares} ownerName={m.name} canEdit={me.isSiteAdmin || m.userId === me.user.id} mine={m.userId === me.user.id} defaultList={me.user.largeText} />
+        <Board squares={m.board.squares} ownerName={m.name} canEdit={me.isSiteAdmin} mine={false} defaultList={me.user.largeText} />
       ) : (
         <WritingBoard name={m.name} entered={m.board?.entered ?? 0} />
       )}

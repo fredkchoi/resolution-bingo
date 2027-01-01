@@ -1,7 +1,7 @@
 import { eq, like } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { events, loginTokens, mailLog, users } from "@/db/schema";
-import { getViewer, requestSignIn, safeScreen, signInWithToken, updateMe, type Viewer } from "./auth";
+import { getViewer, requestSignIn, safeScreen, signInWithToken, startSession, updateMe, type Viewer } from "./auth";
 import { getMyBoard, lockBoard, saveDraft, setDone } from "./boards";
 import { createGroupDirectly, getGroupView, joinGroup, removeMember } from "./groups";
 import { testCtx } from "./testing";
@@ -17,8 +17,10 @@ const to = (who: string) => t.outbox.filter((m) => m.to === `${who.toLowerCase()
 
 async function signIn(who: string): Promise<Viewer> {
   const email = `${who.toLowerCase()}@example.com`;
-  if (!t.lastToken(email)) await requestSignIn(t.ctx, email);
-  return (await getViewer(t.ctx, await signInWithToken(t.ctx, t.lastToken(email)!)))!;
+  if (who === "Fred") await requestSignIn(t.ctx, email); // the site admin's account comes to exist this way
+  await t.ctx.db.update(users).set({ emailConfirmedAt: t.ctx.now() }).where(eq(users.email, email));
+  const [user] = await t.ctx.db.select().from(users).where(eq(users.email, email));
+  return (await getViewer(t.ctx, await startSession(t.ctx, user.id)))!;
 }
 /** A group run by Fred; everyone named has signed in and opened their card. */
 async function makeGroup(fred: Viewer, groupName: string, people: string[]) {
@@ -75,9 +77,11 @@ describe("tick emails", () => {
   it("sends one email each when two runs happen at the same moment", async () => {
     await setDone(t.ctx, anthea, await goal(anthea, family.id, "easy goal 1"), true);
     at(11);
-    const sent = await Promise.all([sendTickEmails(t.ctx), sendTickEmails(t.ctx), sendTickEmails(t.ctx)]);
-    expect(sent.reduce((a, b) => a + b)).toBe(2);
+    // One that finds another still at it asks to be run again, in case that one never finishes.
+    await Promise.allSettled([sendTickEmails(t.ctx), sendTickEmails(t.ctx), sendTickEmails(t.ctx)]);
+    expect(await sendTickEmails(t.ctx)).toBe(0);
     expect(t.outbox).toHaveLength(2);
+    expect(await statuses()).toEqual(["sent"]);
   });
 
   it("says nothing when it's undone in time", async () => {
@@ -240,7 +244,8 @@ describe("tick emails", () => {
     await new Promise((r) => setTimeout(r, 300));
     t.ctx.sendMail = send;
     at(12);
-    await sendTickEmails(t.ctx); // too soon to tell it's gone: the other person is told, and it stays open
+    // Too soon to tell it's gone: the other person is told, and the queue is asked to come back.
+    await expect(sendTickEmails(t.ctx)).rejects.toThrow("stopped halfway");
     expect(t.outbox).toHaveLength(1);
     expect(await statuses()).toEqual(["pending"]);
     at(17);
@@ -250,7 +255,9 @@ describe("tick emails", () => {
   });
 
   it("leaves room in the day's email for sign-in links", async () => {
-    await t.ctx.db.insert(mailLog).values(Array.from({ length: 299 }, (_, i) => ({ userId: bo.user.id, key: `old:${i}`, sentAt: t.ctx.now() })));
+    // Counted in emails: one about many squares is still one.
+    const note = (key: string, ms: number) => ({ userId: bo.user.id, key, sentAt: new Date(START + ms) });
+    await t.ctx.db.insert(mailLog).values([...Array.from({ length: 298 }, (_, i) => note(`old:${i}`, i)), ...Array.from({ length: 24 }, (_, i) => note(`old:one email ${i}`, 999))]);
     await setDone(t.ctx, anthea, await goal(anthea, family.id, "easy goal 1"), true);
     at(11);
     expect(await sendTickEmails(t.ctx)).toBe(1);

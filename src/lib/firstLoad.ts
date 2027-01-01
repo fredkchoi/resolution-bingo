@@ -15,7 +15,7 @@ export const FIRST_LOAD = `(function () {
     var mine = path === "/" ? (ids.length === 1 ? ids[0] : null) : g && !g[2] ? g[1] : null;
     if (mine) shape = boards[mine] === "locked" ? "grid" : boards[mine] === "draft" ? "lines" : "blocks";
     else if (path === "/" && ids.length > 1) shape = "home";
-    if (!window.rbStarted && document.querySelector(".skeleton")) {
+    if (!window.rbStarted && !/^\\/(?:join|new-group)/.test(path) && document.querySelector(".skeleton")) {
       var early = (window.rbEarly = { at: Date.now(), got: {} });
       var get = function (p) { (early.got[p] = fetch(p)).catch(function () {}); };
       get("/api/me");

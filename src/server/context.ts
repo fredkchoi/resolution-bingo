@@ -8,6 +8,8 @@ export type Ctx = {
   sendMail: (mail: Mail) => Promise<void>;
   /** Have `sendTickEmails` run this many milliseconds from now. May fail; the next tick makes up for it. */
   wakeForTickEmails: (ms: number) => Promise<void>;
+  /** Do something once the answer has gone out, such as a slow email. It must deal with its own errors. */
+  afterReply: (fn: () => Promise<void>) => void | Promise<void>;
   now: () => Date;
   appUrl: string;
   siteAdminEmails: string[];
@@ -20,6 +22,8 @@ export class AppError extends Error {
     public status: 400 | 401 | 403 | 404 | 409,
     public code: string,
     message: string,
+    /** More for the page to go on. */
+    public details: Record<string, string> = {},
   ) {
     super(message);
   }

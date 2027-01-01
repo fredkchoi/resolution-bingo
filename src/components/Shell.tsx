@@ -3,7 +3,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cached, useApi, type Me } from "@/lib/client";
+import { forgetCopies } from "@/lib/drafts";
+import { ConfirmEmail, OtherBrowser } from "./ConfirmEmail";
 import { Landing } from "./Landing";
+import { OnHold } from "./OnHold";
 import { forgetBoards, keepBoards, Skeleton, useKnownGroups } from "./Skeleton";
 
 const LAST = "rb-group";
@@ -144,16 +147,28 @@ export function Shell({ children }: { children: (me: Me, reloadMe: () => void) =
     document.documentElement.dataset.large = String(me.user.largeText);
     keepBoards(me.groups.map((g) => g.id));
   }, [me]);
-  const signedOut = error?.status === 401;
   useEffect(() => {
-    if (signedOut) forgetBoards();
-  }, [signedOut]);
+    window.addEventListener("on-hold", reload);
+    return () => window.removeEventListener("on-hold", reload);
+  }, [reload]);
+  const confirmed = me?.user.emailConfirmed && me.user.id;
+  useEffect(() => {
+    if (confirmed) forgetCopies(confirmed);
+  }, [confirmed]);
+  const onHold = error?.code === "on_hold";
+  const signedOut = error?.status === 401 && !onHold;
+  useEffect(() => {
+    if (signedOut || onHold) forgetBoards();
+    if (signedOut) forgetCopies();
+  }, [signedOut, onHold]);
+  if (onHold) return <OnHold problem={error.message} user={error.about} />;
   if (signedOut) return <Landing />;
   if (error && !me) return <><TopBar me={null} /><main className="page narrow"><p className="error">{error.message}</p></main></>;
   if (!me) return <PageLoading />;
   return (
     <>
       <TopBar me={me} />
+      {!me.user.emailConfirmed ? <ConfirmEmail me={me} reload={reload} /> : me.otherBrowser && <OtherBrowser me={me} other={me.otherBrowser} reload={reload} />}
       {children(me, reload)}
     </>
   );

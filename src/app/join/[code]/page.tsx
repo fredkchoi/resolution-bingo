@@ -1,56 +1,59 @@
 "use client";
-import Link from "next/link";
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { BusyButton } from "@/components/BusyButton";
+import { BadLink, CheckInbox, InviteLoading, InvitePage, PersonFields, SignedInAs, type Emailed, type You } from "@/components/Invite";
 import { api, useApi } from "@/lib/client";
+import { keepInvite } from "@/lib/drafts";
 
+/** Opened from a group's invite link. New people are signed in as they join; see letIn in server/groups. */
 export default function Page({ params }: { params: Promise<{ code: string }> }) {
   const { code } = use(params);
-  const preview = useApi<{ groupName: string }>(`/api/join?code=${encodeURIComponent(code)}`);
+  const preview = useApi<{ groupName: string; you: You | null; groupId: string | null }>(`/api/join?code=${encodeURIComponent(code)}`);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [result, setResult] = useState<{ emailSent: boolean } | null>(null);
+  const [asked, setAsked] = useState<Emailed | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { groupName, you, groupId } = preview.data ?? {};
+  // Already in this group: nothing to fill in. A full load, so the app starts out knowing who's here.
+  useEffect(() => {
+    if (groupId) window.location.replace(`/g/${groupId}`);
+  }, [groupId]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     try {
-      setResult(await api("/api/join", { body: { inviteCode: code, name, email } }));
+      const r = await api<{ groupId: string; signedIn: boolean; email: Emailed }>("/api/join", { body: { inviteCode: code, ...(you ? { as: you.id } : { person: { name, email } }) } });
+      // Stays busy until the next page is here. `replace`, so Back doesn't lead to a form that's done with.
+      if (r.signedIn) {
+        keepInvite(`/join/${encodeURIComponent(code)}`);
+        return window.location.replace(`/g/${r.groupId}`);
+      }
+      setAsked(r.email);
     } catch (e) {
       setErr((e as Error).message);
     }
     setBusy(false);
   }
   return (
-    <>
-      <header className="topbar"><Link href="/" className="wordmark">Resolution Bingo</Link></header>
-      <main className="page narrow" style={{ paddingTop: "2rem" }}>
-        {preview.error ? (
-          <p className="error">{preview.error.message}</p>
-        ) : result ? (
-          <>
-            <h1>You&rsquo;re in</h1>
-            <p className="note" role="status">
-              {result.emailSent
-                ? `We've emailed a sign-in link to ${email}. Open it on this device to start writing your resolutions.`
-                : "You've joined, but the sign-in email didn't send. Ask for a new one on the sign-in page."}
-            </p>
-            <Link className="btn" href="/">Home</Link>
-          </>
-        ) : (
-          <form className="stack" onSubmit={submit}>
-            <span className="eyebrow">You&rsquo;re invited</span>
-            <h1>Join {preview.data?.groupName ?? "…"}</h1>
-            <p className="muted">Write 24 resolutions for the year, get them shuffled onto a bingo card, and tick them off alongside everyone else.</p>
-            {err && <p className="error" role="alert">{err}</p>}
-            <label className="field">Your name<input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" /></label>
-            <label className="field">Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
-            <BusyButton busy={busy} busyLabel="Joining…">Join and email me a sign-in link</BusyButton>
-          </form>
-        )}
-      </main>
-    </>
+    <InvitePage>
+      {preview.error ? (
+        <BadLink error={preview.error} retry={preview.reload} />
+      ) : !preview.data || groupId ? (
+        <InviteLoading />
+      ) : asked ? (
+        <CheckInbox email={email} emailed={asked} what={groupName!} />
+      ) : (
+        <form className="stack" onSubmit={submit}>
+          <span className="eyebrow">You&rsquo;re invited</span>
+          <h1>Join {groupName}</h1>
+          <p className="muted">Write 24 resolutions for the year, get them shuffled onto a bingo card, and tick them off alongside everyone else.</p>
+          {err && <p className="error" role="alert">{err}</p>}
+          {you ? <SignedInAs you={you} onSignedOut={preview.reload} /> : <PersonFields name={name} email={email} onName={setName} onEmail={setEmail} />}
+          <BusyButton busy={busy} busyLabel="Joining…">{you ? `Join as ${you.name}` : "Join and start my card"}</BusyButton>
+        </form>
+      )}
+    </InvitePage>
   );
 }

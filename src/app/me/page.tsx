@@ -17,6 +17,8 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
     }
   };
   const signOut = async (everywhere: boolean) => {
+    // Without a confirmed address, the emailed link may be the only way back, and it may have gone astray.
+    if (!me.user.emailConfirmed && !confirm(`You haven't opened the link we sent to ${me.user.email} yet, and it's your only way back in. Sign out anyway?`)) return;
     await api("/api/auth/signout", { body: { everywhere } });
     forgetDrafts();
     // Full reload on purpose, so every cached screen is dropped.
@@ -32,7 +34,7 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
   return (
     <main className="page narrow">
       <h1>Me</h1>
-      <span className="muted">{me.user.email}</span>
+      <span className="muted">{me.user.email}{!me.user.emailConfirmed && " · not confirmed yet"}</span>
       {err && <p className="error" role="alert">{err}</p>}
       <label className="field">
         Name

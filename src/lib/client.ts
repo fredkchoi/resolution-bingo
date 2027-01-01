@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { dropEarly, takeEarly } from "./firstLoad";
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  /** `about` is whose account it was about, when the browser is on hold. */
+  constructor(public status: number, public code: string, message: string, public about?: string) {
     super(message);
   }
 }
@@ -41,7 +42,9 @@ async function send<T>(path: string, method: string, body: unknown): Promise<T> 
       throw new ApiError(0, "offline", "Couldn't reach the app. Check your connection and try again.");
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.message ?? "Something went wrong.");
+    // This browser was put on hold while a page was open. The frame around the page asks again, and says so.
+    if (data.error === "on_hold" && path !== "/api/me") window.dispatchEvent(new Event("on-hold"));
+    if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.message ?? "Something went wrong.", data.userId);
     return data as T;
   } finally {
     if (method !== "GET") {
@@ -135,7 +138,9 @@ export type Square = {
   completedAt: string | null;
 };
 export type Me = {
-  user: { id: string; name: string; nameIsPlaceholder: boolean; email: string; avatarColor: string; largeText: boolean; emailOnTicks: boolean; emailMonthly: boolean };
+  user: { id: string; name: string; nameIsPlaceholder: boolean; email: string; emailConfirmed: boolean; avatarColor: string; largeText: boolean; emailOnTicks: boolean; emailMonthly: boolean };
+  /** Another browser that's on hold until they say whether it was them: when it got in, and when they asked for a link, if that was later. */
+  otherBrowser: { since: string; askedAt: string | null } | null;
   isSiteAdmin: boolean;
   viewingAs: boolean;
   groups: { id: string; name: string; role: "admin" | "member" }[];
@@ -178,6 +183,12 @@ export const MIN_DAY = "2020-01-01";
 export const MAX_DAY = "2100-12-31";
 /** End of a YYYY-MM-DD day in the viewer's time zone, or null for an empty or impossible date. */
 export const endOfDay = (d: string) => (/^\d{4}-\d\d-\d\d$/.test(d) && d >= MIN_DAY && d <= MAX_DAY ? new Date(`${d}T23:59:00`).toISOString() : null);
+/** "at 2:10 PM", with the day in front unless it's today. */
+export const fmtWhen = (iso: string) => {
+  const d = new Date(iso);
+  const time = `at ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+  return d.toDateString() === new Date().toDateString() ? time : `on ${fmtDate(iso)} ${time}`;
+};
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
 
@@ -189,11 +200,11 @@ export const fmtDue = (iso: string) => {
 };
 
 const noop = () => () => {};
-/** A query-string value from the address bar (null while rendering on the server). */
-export function useQueryParam(key: string): string | null {
+/** A query-string value from the address bar. Null if it isn't in the address; undefined in the ready-made page, before there is an address to look at. */
+export function useQueryParam(key: string): string | null | undefined {
   return useSyncExternalStore(
     noop,
     () => new URLSearchParams(window.location.search).get(key),
-    () => null,
+    () => undefined,
   );
 }

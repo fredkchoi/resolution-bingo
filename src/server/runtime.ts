@@ -3,10 +3,11 @@ import { cookies } from "next/headers";
 import { after } from "next/server";
 import nodemailer, { type Transporter } from "nodemailer";
 import { getDb } from "@/db";
-import { getViewer, type Viewer } from "./auth";
+import { getViewer, onHold, type Viewer } from "./auth";
 import { AppError, type Ctx, hasPgCode } from "./context";
 import { labelWithClaude } from "./labels";
 import { sendTickEmails } from "./tickEmails";
+import { SESSION_TTL } from "./tokens";
 
 export const SESSION_COOKIE = "rb_session";
 
@@ -82,6 +83,7 @@ export function getCtx(): Ctx {
       return getDb();
     },
     sendMail,
+    afterReply: (fn) => after(fn),
     wakeForTickEmails,
     now: () => new Date(),
     appUrl: appUrl(),
@@ -93,11 +95,46 @@ export function getCtx(): Ctx {
   };
 }
 
+/** Whoever is signed in on this browser, if anyone. */
+export async function maybeViewer(ctx: Ctx): Promise<Viewer | null> {
+  return getViewer(ctx, (await cookies()).get(SESSION_COOKIE)?.value);
+}
+
+/** Sign this browser in. */
+export async function setSession(req: Request, session: string) {
+  (await cookies()).set(SESSION_COOKIE, session, {
+    httpOnly: true,
+    secure: new URL(req.url).protocol === "https:",
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_TTL / 1000,
+  });
+}
+
 export async function requireViewer(ctx: Ctx): Promise<Viewer> {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  const viewer = await getViewer(ctx, token);
-  if (!viewer) throw new AppError(401, "signed_out", "Please sign in.");
+  const viewer = await maybeViewer(ctx);
+  if (viewer) return viewer;
+  const hold = await onHold(ctx, (await cookies()).get(SESSION_COOKIE)?.value);
+  if (hold) throw new AppError(401, "on_hold", `The link we sent to ${hold.email} was opened in another browser.`, { userId: hold.userId });
+  throw new AppError(401, "signed_out", "Please sign in.");
+}
+
+/**
+ * Whoever is signed in, if that's still the person the page was showing. Another tab may have signed
+ * someone else in since, and what this page sends must not land on their account.
+ */
+export async function requireSameViewer(ctx: Ctx, expected: string | undefined): Promise<Viewer> {
+  const viewer = await requireViewer(ctx);
+  if (expected && expected !== viewer.user.id) throw new AppError(409, "someone_else", "Someone else has signed in on this browser since. Reload the page and try again.");
   return viewer;
+}
+
+type Joining = { person?: { name: string; email: string }; as?: string; name?: string; email?: string };
+/** The form that was filled in, or whoever is signed in. */
+export async function whoJoins(ctx: Ctx, b: Joining) {
+  if (b.person) return b.person;
+  if (b.name && b.email) return { name: b.name, email: b.email };
+  return requireSameViewer(ctx, b.as);
 }
 
 /** Wrap a route handler: JSON out, AppError and validation errors mapped to status codes. */
@@ -109,7 +146,7 @@ export function api<A extends unknown[]>(fn: (ctx: Ctx, ...args: A) => Promise<u
       return Response.json(result ?? { ok: true });
     } catch (err) {
       if (err instanceof AppError) {
-        return Response.json({ error: err.code, message: err.message }, { status: err.status });
+        return Response.json({ ...err.details, error: err.code, message: err.message }, { status: err.status });
       }
       // Malformed JSON body, or an id in the URL that is not a UUID.
       if (err instanceof SyntaxError) {
