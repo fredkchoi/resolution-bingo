@@ -19,6 +19,10 @@ describe("findAlike", () => {
       ["Floss before bedtime", "Floss before bedtmie"],
       ["Organize the garage", "Orgnaize garage"],
       ["Stop biting nails", "Quit biting my nails"],
+      ["Go to the gym 3 times a week", "Gym three times per week"],
+      ["Run more 🏃", "Run every week"],
+      ["Read a book a month", "Read one book each month"],
+      ["Take the kids camping", "Go camping with the kids"],
     ]) expect(how(a, b), `${a} / ${b}`).toBe("alike");
   });
   it("leaves different goals alone, including steps up", () => {
@@ -40,6 +44,20 @@ describe("findAlike", () => {
       ["", ""],
       ["!!", "?"],
       ["学中文", "学日文"],
+      ["Call grandma once a week", "Call grandpa once a week"],
+      ["Visit Ireland", "Visit Iceland"],
+      ["每天学中文", "每天学日文"],
+      ["减肥五公斤", "减肥十公斤"],
+      ["Read a book", "Read 12 books"],
+      ["Go to a concert", "Go to 5 concerts"],
+      ["Make my bed every day", "Go to bed by 11"],
+      ["Make my bed", "Go to bed"],
+      ["Work out more", "Work less"],
+      ["Drink less coffee", "Drink more coffee"],
+      ["Learn 🎸", "Learn 🎹"],
+      ["Learn C++", "Learn C#"],
+      ["हिंदी सीखना", "हिंदू सीखना"],
+      ["Save 1.5 months of pay", "Save 15 months of pay"],
     ]) expect(how(a, b), `${a} / ${b}`).toBeNull();
   });
   it("says which ones, and finds every pair in a group of three", () => {

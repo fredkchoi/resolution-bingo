@@ -5,12 +5,14 @@
 
 /** Words that don't change what a resolution is. "More" and "daily" are here because people add them freely. */
 const FILLER = new Set(
-  ("a an the my our your some any more most less to of for in on at with and or by from into up out go get do be make try start keep will i me it is this that each every all new year " +
-    "day daily week weekly month monthly once regularly often always again actually finally really just least").split(" "),
+  ("a an the my our your some any more most to of for in on at with and or by from into up go get do be make take try start keep will i me it is this that each every all new year per times " +
+    "day daily week weekly month monthly once one regularly often always again actually finally really just least").split(" "),
 );
+/** Some of those still tell two goals apart when there's hardly anything else: "Make my bed" and "Go to bed". */
+const LIGHT = new Set(["go", "get", "do", "make", "take"]);
 /** Changes what's being done rather than how it's worded, so they're never ignored. */
-const NEGATIVE = new Set(["no", "not", "never", "without", "stop", "quit", "avoid", "dont"]);
-const NUMBERS = new Map("one two three four five six seven eight nine ten eleven twelve".split(" ").map((w, i) => [w, String(i + 1)]));
+const NEGATIVE = new Set(["no", "not", "never", "without", "stop", "quit", "avoid", "dont", "less", "fewer"]);
+const NUMBERS = new Map("two three four five six seven eight nine ten eleven twelve".split(" ").map((w, i) => [w, String(i + 2)]));
 
 /** "books", "reading" and "recipes" to "book", "read" and "recip". Only ever compared with each other. */
 function stem(w: string): string {
@@ -21,42 +23,50 @@ function stem(w: string): string {
   return s;
 }
 
-type Words = { all: string; words: string[]; numbers: string[]; negative: boolean };
+type Words = { all: string; words: string[]; light: string[]; numbers: string[]; pictures: string; negative: boolean };
 function read(text: string): Words {
-  const plain = text.normalize("NFKD").replace(/\p{M}/gu, "").normalize("NFKC").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/n't\b/g, " not ");
-  const tokens = plain.match(/\p{N}+(?:[.,:]\p{N}+)*|[\p{L}']+/gu) ?? [];
+  // Accents don't count, but the vowel signs of Hindi and others are marks too, and those do.
+  const plain = text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFKC").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/n't\b/g, " not ");
+  const tokens = plain.match(/\p{N}+(?:[.,:]\p{N}+)*|[\p{L}\p{M}']+[+#]*/gu) ?? [];
   const numbers: string[] = [];
   const words = new Set<string>();
+  const light = tokens.filter((t) => LIGHT.has(t));
   let negative = false;
   for (const t of tokens) {
     if (NEGATIVE.has(t)) negative = true;
-    else if (/^\p{N}/u.test(t)) numbers.push(t.replace(/,/g, ""));
+    else if (/^\p{N}/u.test(t)) numbers.push(t.replace(/,(?=\p{N}{3})/gu, ""));
     else if (NUMBERS.has(t)) numbers.push(NUMBERS.get(t)!);
     else if (!FILLER.has(t)) words.add(stem(t));
   }
-  return { all: tokens.join(" "), words: [...words], numbers: numbers.sort(), negative };
+  const pictures = (plain.match(/\p{Extended_Pictographic}/gu) ?? []).join("");
+  return { all: tokens.join(" "), words: [...words], light, numbers: numbers.filter((n) => n !== "1").sort(), pictures, negative };
 }
 
-/** One letter wrong, missing, extra or swapped, in a word long enough for that to be a typo. */
+/**
+ * One letter missing, extra or swapped with its neighbor, in a word long enough for that to be a typo. Not a
+ * different letter: that's as likely to be grandma and grandpa. Only in alphabets where it takes several
+ * letters to make a word; in Chinese a whole phrase comes as one.
+ */
 function nearly(a: string, b: string): boolean {
   if (a === b) return true;
-  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1 || !/^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}']+$/u.test(a + b)) return false;
   let i = 0;
   while (i < a.length && a[i] === b[i]) i++;
   const [x, y] = [a.slice(i), b.slice(i)];
-  return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+  return x === y.slice(1) || x.slice(1) === y || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
 }
 
 function compare(a: Words, b: Words): "same" | "alike" | null {
-  if (!a.all || !b.all) return null;
+  // Two different pictures may be the whole difference: "Learn 🎸" and "Learn 🎹".
+  if (!a.all || !b.all || (a.pictures && b.pictures && a.pictures !== b.pictures)) return null;
   if (a.all === b.all) return "same";
-  // "Read 12 books" and "Read 24 books", or "Run a 5K" and "Run a 10K", are steps up, not repeats.
-  if (a.numbers.join() !== b.numbers.join() && a.numbers.length && b.numbers.length) return null;
+  // "Read 12 books" and "Read 24 books", or "Go to a concert" and "Go to 5 concerts", are steps up, not repeats.
+  if (a.numbers.join() !== b.numbers.join()) return null;
   if (a.negative !== b.negative || !a.words.length || !b.words.length) return null;
   const shared = a.words.filter((w) => b.words.some((v) => nearly(w, v))).length;
   const different = a.words.length + b.words.length - 2 * shared;
   // A single word in common is only a match if it's all there is: "Meditate" and "Meditate every day".
-  if (different === 0) return "alike";
+  if (different === 0) return shared === 1 && a.light.length && b.light.length && !a.light.some((w) => b.light.includes(w)) ? null : "alike";
   return shared >= 2 && shared / (shared + different) >= 0.7 ? "alike" : null;
 }
 

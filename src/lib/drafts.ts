@@ -75,9 +75,9 @@ const copies = (): [string, Copy][] => {
 };
 export const keepCopy = (boardId: string, { id, name }: Person, items: DraftItem[]) => storage.write(`copy:${boardId}`, items.length ? { user: id, name, at: Date.now(), items } : null);
 
-/** What this account's browser kept of it, for when it's on hold. */
+/** What this account's browser kept, its own or passed on from an earlier typo, for when it's on hold. */
 export function writtenAs(user: string | undefined): { name: string; items: DraftItem[] } | null {
-  const own = copies().map(([, c]) => c).filter((c) => c.user === user);
+  const own = copies().map(([, c]) => c).filter((c) => c.user === user || c.heir === user);
   return own.length ? { name: own[0].name, items: own.flatMap((c) => c.items) } : null;
 }
 /** What this person wrote here under an earlier account, newest first. */
@@ -118,9 +118,9 @@ if (typeof window !== "undefined") {
   });
 }
 
-/** Look-alike pairs someone has said are fine, by pairKey. Kept with the drafts, so signing out clears them. */
+/** Look-alike pairs someone has said are fine, by pairKey. They hold the wording, so locking or signing out clears them. */
 export const keptAlike = (boardId: string): string[] => {
   const kept = storage.read(`fine:${boardId}`);
   return Array.isArray(kept) ? kept.filter((k) => typeof k === "string") : [];
 };
-export const keepAlike = (boardId: string, keys: string[]) => storage.write(`fine:${boardId}`, keys);
+export const keepAlike = (boardId: string, keys: string[]) => storage.write(`fine:${boardId}`, keys.length ? keys : null);

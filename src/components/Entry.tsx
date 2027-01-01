@@ -1,12 +1,13 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { findAlike, pairKey } from "@/lib/alike";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, fmtDue, useApi, type Me, type MyBoard, type OtherBoards } from "@/lib/client";
 import { DIFFICULTIES as DIFFS, toItems, type Diff, type DraftItem } from "@/lib/draft";
-import { forgetWrittenBefore, keepAlike, keepCopy, keptAlike, openDraft, writtenBefore } from "@/lib/drafts";
+import { forgetWrittenBefore, keepAlike, keepCopy, openDraft, writtenBefore } from "@/lib/drafts";
+import { holdStill } from "@/lib/steady";
+import { lineName, useAlike } from "@/lib/useAlike";
 import { sameKey } from "@/lib/words";
 import { AddFromOthers } from "./AddFromOthers";
-import { AlikeNote } from "./AlikeNote";
+import { AlikeNote, alikeText, names } from "./AlikeNote";
 import { ColorPicker } from "./ColorPicker";
 import { Toast } from "./Toast";
 
@@ -16,44 +17,6 @@ const HELP: Record<Diff, string> = {
   hard: "Hard: a stretch. Great if it happens.",
 };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-const lineUp = (texts: Record<Diff, string[]>) => DIFFS.flatMap((d) => texts[d].map((text, i) => ({ text, name: `${cap(d)} ${i + 1}` })));
-
-/**
- * Lines that say the same as another one. Looked at once typing pauses or moves to another line, so a
- * note never pops up halfway through a word.
- */
-function useAlike(boardId: string, texts: Record<Diff, string[]>) {
-  const [checked, setChecked] = useState(texts);
-  const [fine, setFine] = useState(() => keptAlike(boardId));
-  useEffect(() => {
-    const t = setTimeout(() => setChecked(texts), 1000);
-    return () => clearTimeout(t);
-  }, [texts]);
-  const pairs = useMemo(() => {
-    const lines = lineUp(checked);
-    return findAlike(lines.map((l) => l.text))
-      .map(({ a, b, how }) => ({ lines: [lines[a], lines[b]], same: how === "same", key: pairKey(lines[a].text, lines[b].text) }))
-      .filter((p) => !fine.includes(p.key));
-  }, [checked, fine]);
-  const now = new Map(lineUp(texts).map((l) => [l.name, l.text]));
-  // Gone the moment either line is changed.
-  const current = pairs.filter((p) => p.lines.every((l) => now.get(l.name) === l.text));
-  return {
-    pairs: current,
-    /** What to say under this line, if anything. */
-    noteFor(name: string) {
-      const pair = current.find((p) => p.lines.some((l) => l.name === name));
-      return pair && { ...pair, other: pair.lines.find((l) => l.name !== name)! };
-    },
-    look: () => setChecked(texts),
-    keep(key: string) {
-      const next = [...fine, key].slice(-100);
-      setFine(next);
-      keepAlike(boardId, next);
-    },
-  };
-}
 
 /** Draft screen: 8 easy, 8 medium, 8 hard, a color, then shuffle and lock. Saves as you type. */
 export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me: Me; initial: MyBoard; onLocked: (late?: boolean) => void }) {
@@ -77,6 +40,8 @@ export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me:
   }, [lockedElsewhere]);
 
   const alike = useAlike(initial.board.id, texts);
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const foot = useRef<HTMLDivElement>(null);
   const others = useApi<OtherBoards>(`${url}/others`).data?.boards ?? [];
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -145,6 +110,7 @@ export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me:
       await api(`/api/groups/${groupId}/board/lock`, { method: "POST", body: { seq: store.seq } });
       store.close();
       forgetWrittenBefore(me.user);
+      keepAlike(initial.board.id, []);
       onLocked();
     } catch (e) {
       const { code, message } = e as { code?: string; message: string };
@@ -203,53 +169,76 @@ export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me:
         ))}
       </div>
       <p className="muted">{HELP[tab]}</p>
+      <p className="sr-only" role="status">{alike.news && `${alike.latest}: ${Object.values(alikeText(alike.news, alike.latest)).join("")}`}</p>
       <div className="stack">
         {texts[tab].map((value, i) => {
-          const line = `${cap(tab)} ${i + 1}`;
-          const note = alike.noteFor(line);
+          const line = lineName(tab, i);
+          const { marked, note } = alike.at(line, tab);
+          const write = (v: string) => {
+            alike.wroteOn(line);
+            store.edit({ texts: { ...texts, [tab]: texts[tab].map((old, j) => (j === i ? v : old)) } });
+          };
           return (
-            <div className={`line${note ? " has-alike" : ""}`} key={`${tab}-${i}`}>
+            <div className={`line${marked ? " has-alike" : ""}`} key={`${tab}-${i}`}>
               <label className="field">
                 {line}
                 <input
+                  ref={(el) => void (inputs.current[i] = el)}
                   value={value}
                   maxLength={140}
                   placeholder="Type a resolution"
-                  aria-describedby={note && `alike-${i}`}
+                  aria-describedby={note ? `alike-${i}` : undefined}
                   onFocus={() => (store.active = { difficulty: tab, line: i })}
                   onBlur={() => {
                     store.active = null;
-                    alike.look();
+                    alike.checkSoon();
                   }}
-                  onChange={(e) => store.edit({ texts: { ...texts, [tab]: texts[tab].map((v, j) => (j === i ? e.target.value : v)) } })}
+                  onChange={(e) => {
+                    const { value } = e.target;
+                    // This may take away a note further up.
+                    if (alike.groups.length) holdStill(() => write(value));
+                    else write(value);
+                  }}
                 />
               </label>
-              {note && <AlikeNote id={`alike-${i}`} where={note.other.name} text={note.other.text.trim()} same={note.same} onKeep={() => alike.keep(note.key)} />}
+              {note && (
+                <AlikeNote
+                  id={`alike-${i}`}
+                  name={line}
+                  group={note}
+                  onKeep={(byKeyboard) => {
+                    if (byKeyboard) inputs.current[i]?.focus();
+                    alike.keep(note);
+                  }}
+                />
+              )}
             </div>
           );
         })}
       </div>
       {(lockProblem ?? problem) && <p className="error" role="alert">{lockProblem ?? problem}</p>}
-      {!confirming ? (
-        <button className="btn primary big" disabled={total < 24 || late} onClick={() => setConfirming(true)}>
-          Shuffle and lock my board ({total} of 24)
-        </button>
-      ) : (
-        <div className="card stack">
-          <strong>Lock your board?</strong>
-          <p className="muted">Squares are placed at random and can&rsquo;t be moved. You can still fix wording and change the color.</p>
-          {alike.pairs.length > 0 && (
-            <p>
-              <strong>{alike.pairs.length === 1 ? "Two of these look alike: " : "Some of these look alike: "}</strong>
-              {alike.pairs.slice(0, 3).map((p) => p.lines.map((l) => l.name).join(" and ")).join(", ")}{alike.pairs.length > 3 && `, and ${alike.pairs.length - 3} more`}. That&rsquo;s fine if you meant it.
-            </p>
-          )}
-          <div className="row">
-            <button className="btn grow" onClick={() => setConfirming(false)} disabled={locking}>Not yet</button>
-            <button className="btn primary grow" onClick={lock} disabled={locking}>{locking ? "Shuffling…" : "Lock it"}</button>
+      <div className="stack" ref={foot}>
+        {!confirming ? (
+          <button className="btn primary big" disabled={total < 24 || late} onClick={() => holdStill(() => (alike.checkNow(), setConfirming(true)), foot.current)}>
+            Shuffle and lock my board ({total} of 24)
+          </button>
+        ) : (
+          <div className="card stack">
+            <strong>Lock your board?</strong>
+            <p className="muted">Squares are placed at random and can&rsquo;t be moved. You can still fix wording and change the color.</p>
+            {alike.groups.length > 0 && (
+              <p>
+                <strong>{alike.groups.length === 1 && alike.groups[0].lines.length === 2 ? "Two of these look alike: " : "Some of these look alike: "}</strong>
+                {alike.groups.slice(0, 3).map((g) => names(g.lines)).join("; ")}{alike.groups.length > 3 && `; and ${alike.groups.length - 3} more`}. That&rsquo;s fine if you meant it.
+              </p>
+            )}
+            <div className="row">
+              <button className="btn grow" onClick={() => setConfirming(false)} disabled={locking}>Not yet</button>
+              <button className="btn primary grow" onClick={lock} disabled={locking}>{locking ? "Shuffling…" : "Lock it"}</button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
       <p className="muted" style={{ textAlign: "center", fontSize: "0.875rem" }} aria-live="polite">
         {status === "saving" || status === "waiting" ? "Saving…" : status === "error" ? "Couldn't save. Trying again…" : status === "stuck" ? "Not saved." : "All changes saved."}
       </p>
