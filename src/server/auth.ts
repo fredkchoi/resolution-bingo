@@ -12,13 +12,28 @@ export function defaultName(email: string): string {
   return local.charAt(0).toUpperCase() + local.slice(1);
 }
 
-/** Email someone a reusable, year-long sign-in link. Every email carries one. */
-async function mailWithLink(ctx: Ctx, user: User, subject: string, content: (link: string) => EmailContent): Promise<void> {
+/** Screens an emailed link may open. Anything else goes to the front page, so a link can't be bent to lead off the site. */
+const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const SCREENS = new RegExp(`^/(?:me|g/${ID}(?:/group|/m/${ID})?)$`);
+export const safeScreen = (to: string | null | undefined) => (to && SCREENS.test(to) ? to : "/");
+
+/**
+ * Email someone a reusable, year-long sign-in link. Every email carries one. Add `&to=` and a screen
+ * (see safeScreen) to the link to open that screen instead of the front page. A "notice" is news rather than a link they asked for, so it doesn't use up their sign-in requests.
+ */
+export async function mailWithLink(
+  ctx: Ctx,
+  user: User,
+  subject: string,
+  content: (link: string) => EmailContent,
+  kind: "sign_in" | "notice" = "sign_in",
+): Promise<void> {
   const token = newToken();
   const tokenHash = hashToken(token);
   await ctx.db.insert(loginTokens).values({
     userId: user.id,
     tokenHash,
+    kind,
     createdAt: ctx.now(),
     expiresAt: new Date(ctx.now().getTime() + LOGIN_LINK_TTL),
   });
@@ -84,6 +99,7 @@ export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
     .where(
       and(
         eq(loginTokens.userId, user.id),
+        eq(loginTokens.kind, "sign_in"),
         gt(loginTokens.createdAt, new Date(ctx.now().getTime() - 60 * 60 * 1000)),
       ),
     );
@@ -115,8 +131,8 @@ export async function signInWithToken(ctx: Ctx, token: string): Promise<string> 
   if (!row) throw new AppError(401, "bad_link", "This sign-in link is no longer valid.");
   const [user] = await ctx.db.select().from(users).where(eq(users.id, row.userId));
   const shouldBeAdmin = ctx.siteAdminEmails.includes(user.email);
-  if (user.isSiteAdmin !== shouldBeAdmin) {
-    await ctx.db.update(users).set({ isSiteAdmin: shouldBeAdmin }).where(eq(users.id, user.id));
+  if (user.isSiteAdmin !== shouldBeAdmin || !user.emailConfirmedAt) {
+    await ctx.db.update(users).set({ isSiteAdmin: shouldBeAdmin, emailConfirmedAt: user.emailConfirmedAt ?? now }).where(eq(users.id, user.id));
   }
   const sessionToken = newToken();
   await ctx.db.insert(sessions).values({

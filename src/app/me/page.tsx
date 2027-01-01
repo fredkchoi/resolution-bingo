@@ -42,7 +42,7 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
         </span>
       </label>
       {check("largeText", "Large text", "Bigger type and buttons, and boards open as a list.")}
-      {check("emailOnTicks", "Email me when someone ticks a square", "Coming soon. A short email when someone finishes a resolution.")}
+      {check("emailOnTicks", "Email me when someone ticks a square", "A short email when someone in your group finishes a resolution.")}
       {check("emailMonthly", "Monthly progress email", "Coming soon. A nudge with what's closest to a bingo.")}
       <div className="row wrap">
         <button className="btn" onClick={() => signOut(false)}>Sign out</button>

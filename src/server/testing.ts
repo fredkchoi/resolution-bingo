@@ -11,10 +11,12 @@ export async function testCtx() {
   const db = drizzle(new PGlite(), { schema });
   await migrate(db, { migrationsFolder: "./drizzle" });
   const outbox: Mail[] = [];
+  const wakeUps: number[] = [];
   let now = new Date("2027-01-02T12:00:00Z");
   const ctx: Ctx = {
     db: db as unknown as DB,
     sendMail: async (m) => void outbox.push(m),
+    wakeForTickEmails: async (ms) => void wakeUps.push(ms),
     now: () => now,
     appUrl: "https://bingo.test",
     siteAdminEmails: ["fred@example.com"],
@@ -23,6 +25,7 @@ export async function testCtx() {
   return {
     ctx,
     outbox,
+    wakeUps,
     setNow: (d: Date) => (now = d),
     /** Pull the sign-in token out of the most recent email to this address. */
     lastToken: (email: string) => {

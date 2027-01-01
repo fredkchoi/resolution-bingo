@@ -37,7 +37,7 @@ export function Board({
   const [view, setView] = useState<"grid" | "list">(defaultList ? "list" : "grid");
   const [open, setOpen] = useState<Square | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [party, setParty] = useState<{ n: number; text: string } | null>(null);
+  const [party, setParty] = useState<{ n: number; text: string; undo: Square | null } | null>(null);
   const [finale, setFinale] = useState(false);
   const [partyId, setPartyId] = useState(0); // new key per celebration, so the animation restarts
   const [err, setErr] = useState<string | null>(null);
@@ -100,12 +100,16 @@ export function Board({
   const next = closest[0];
   const hintSet = new Set(next && next.missing.length <= 2 ? next.missing : []);
 
+  const leaveSoon = (ms: number) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setParty(null), ms);
+  };
   async function setDone(sq: Square, value: boolean) {
     if (busy.has(sq.id)) return;
     mark(sq.id, true);
     setErr(null);
     try {
-      const r = await api<{ newBingos: number; full: boolean; also: string[] }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
+      const r = await api<{ newBingos: number; full: boolean; also: string[]; tells: boolean }>(`/api/resolutions/${sq.id}`, { method: "PATCH", body: { done: value } });
       setSquares((all) => all.map((s) => (s.id === sq.id ? { ...s, completedAt: value ? new Date().toISOString() : null } : s)));
       setOpen((o) => (o?.id === sq.id ? null : o));
       if (r.full) {
@@ -113,14 +117,15 @@ export function Board({
         setSquares((all) => all.map((s) => (s.completedAt ? s : { ...s, completedAt: new Date().toISOString() })));
         setParty(null);
         setFinale(true);
-      } else if (value || r.also.length) {
+      } else if (value || r.also.length || r.tells) {
         // The same resolution in another group goes along; say so, since that board isn't on screen.
         const also = r.also.length ? ` Also ${value ? "ticked" : "unticked"} in ${r.also.join(" and ")}.` : "";
         const text = !value ? "Not done yet." : r.newBingos > 0 ? bingoMessage(r.newBingos) : "Ticked off. Nice work.";
-        setParty({ n: !value ? 0 : r.newBingos > 0 ? 2 : 1, text: text + also });
+        // There's an email on its way, or one that was just stopped in time.
+        const news = !r.tells ? "" : value ? " The others will hear shortly." : " Nobody was told.";
+        setParty({ n: !value ? 0 : r.newBingos > 0 ? 2 : 1, text: text + also + news, undo: value ? sq : null });
         setPartyId((n) => n + 1);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setParty(null), r.also.length ? 4500 : 2600);
+        leaveSoon(value ? 7000 : 4500);
       }
     } catch (e) {
       fail(sq, e);
@@ -305,7 +310,11 @@ export function Board({
       )}
       {party && (
         <>
-          <div className="toast" role="status">{party.text}</div>
+          {/* Stays for as long as someone is on it, so Undo doesn't vanish from under them. */}
+          <div className="toast tick-toast" onPointerEnter={() => clearTimeout(timer.current)} onFocus={() => clearTimeout(timer.current)} onPointerLeave={() => leaveSoon(3000)} onBlur={() => leaveSoon(3000)}>
+            <span role="status">{party.text}</span>
+            {party.undo && <button onClick={() => setDone(party.undo!, false)}>Undo</button>}
+          </div>
           {party.n > 0 && <Confetti key={partyId} burst={party.n} />}
         </>
       )}

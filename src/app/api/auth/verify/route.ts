@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { signInWithToken } from "@/server/auth";
+import { safeScreen, signInWithToken } from "@/server/auth";
 import { AppError } from "@/server/context";
 import { getCtx, SESSION_COOKIE } from "@/server/runtime";
 import { SESSION_TTL } from "@/server/tokens";
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
       path: "/",
       maxAge: SESSION_TTL / 1000,
     });
-    return Response.redirect(new URL("/", here), 303);
+    return Response.redirect(new URL(safeScreen(here.searchParams.get("to")), here), 303);
   } catch (err) {
     if (err instanceof AppError) return Response.redirect(new URL(`/sign-in?error=${err.code}`, here), 303);
     throw err;
