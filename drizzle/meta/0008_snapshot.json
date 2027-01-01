@@ -1,5 +1,5 @@
 {
-  "id": "f5fbba59-c72b-4311-aeee-154a48e85601",
+  "id": "f5bc32bf-c030-432e-a900-60aaa8248b04",
   "prevId": "3597d3d8-fc52-49d2-85e4-cd0c2f8932d2",
   "version": "7",
   "dialect": "postgresql",
@@ -903,6 +903,12 @@
         },
         "email_confirmed_at": {
           "name": "email_confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_to_get_in_at": {
+          "name": "asked_to_get_in_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, fmtDue, useApi, type MyBoard, type OtherBoards } from "@/lib/client";
-import { DIFFICULTIES as DIFFS, type Diff, type DraftItem } from "@/lib/draft";
-import { openDraft } from "@/lib/drafts";
+import { api, fmtDue, useApi, type Me, type MyBoard, type OtherBoards } from "@/lib/client";
+import { DIFFICULTIES as DIFFS, toItems, type Diff, type DraftItem } from "@/lib/draft";
+import { forgetWrittenBefore, keepCopy, openDraft, writtenBefore } from "@/lib/drafts";
+import { sameKey } from "@/lib/words";
 import { AddFromOthers } from "./AddFromOthers";
 import { ColorPicker } from "./ColorPicker";
 import { Toast } from "./Toast";
@@ -15,7 +16,7 @@ const HELP: Record<Diff, string> = {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Draft screen: 8 easy, 8 medium, 8 hard, a color, then shuffle and lock. Saves as you type. */
-export function Entry({ groupId, name, initial, onLocked }: { groupId: string; name: string; initial: MyBoard; onLocked: (late?: boolean) => void }) {
+export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me: Me; initial: MyBoard; onLocked: (late?: boolean) => void }) {
   const url = `/api/groups/${groupId}/board`;
   // The words live in the store, not here, so leaving this screen and coming back can't lose or repeat any.
   const [store] = useState(() => openDraft(initial, url));
@@ -53,6 +54,25 @@ export function Entry({ groupId, name, initial, onLocked }: { groupId: string; n
     store.say(`Added ${items.length}. Change anything you like before you lock.`);
     closeAdding();
   };
+  const { id: userId, emailConfirmed } = me.user;
+  useEffect(() => {
+    if (!emailConfirmed) keepCopy(initial.board.id, userId, toItems(texts));
+  }, [emailConfirmed, initial.board.id, userId, texts]);
+  /** Written here under a mistyped address, before they had to join again. */
+  const [before, setBefore] = useState(() => writtenBefore(userId));
+  const here = new Set(DIFFS.flatMap((d) => texts[d]).map(sameKey));
+  const missing = before.filter((i, n) => !here.has(sameKey(i.text)) && before.findIndex((o) => sameKey(o.text) === sameKey(i.text)) === n);
+  const fits = DIFFS.flatMap((d) => missing.filter((i) => i.difficulty === d).slice(0, texts[d].filter((t) => !t.trim()).length));
+  const leaveOut = () => {
+    forgetWrittenBefore(userId);
+    setBefore([]);
+  };
+  const bringBack = () => {
+    add(fits);
+    if (fits.length === missing.length) leaveOut();
+    else setBefore(missing.filter((i) => !fits.includes(i)));
+  };
+
   /** One that didn't fit, now that there's an empty line for it. */
   const putBack = (item: DraftItem) => {
     const at = texts[item.difficulty].findIndex((v) => !v.trim());
@@ -84,6 +104,7 @@ export function Entry({ groupId, name, initial, onLocked }: { groupId: string; n
       // Names the save on screen, in case another device gets in at this very moment.
       await api(`/api/groups/${groupId}/board/lock`, { method: "POST", body: { seq: store.seq } });
       store.close();
+      forgetWrittenBefore(userId);
       onLocked();
     } catch (e) {
       const { code, message } = e as { code?: string; message: string };
@@ -102,7 +123,16 @@ export function Entry({ groupId, name, initial, onLocked }: { groupId: string; n
       <p className="note">
         {late ? "The deadline has passed. Ask your group admin for more time." : `${deadline ? `Due ${fmtDue(deadline)}. ` : ""}Saved as you type, so you can come back. Your game starts when you lock your board.`}
       </p>
-      <ColorPicker name={name} theme={theme} onPick={(t) => store.edit({ theme: t })} />
+      <ColorPicker name={me.user.name} theme={theme} onPick={(t) => store.edit({ theme: t })} />
+      {missing.length > 0 && (
+        <div className="card row wrap between" role="group" aria-label="Written here before">
+          <strong role="status">You wrote {missing.length === 1 ? "a resolution" : `${missing.length} resolutions`} here before</strong>
+          <span className="row">
+            {fits.length > 0 && <button className="pill solid" onClick={bringBack}>Add {missing.length === 1 ? "it" : "them"}</button>}
+            <button className="pill" onClick={leaveOut}>No thanks</button>
+          </span>
+        </div>
+      )}
       {others.length > 0 && (
         <button ref={addButton} className="btn" onClick={() => setAdding(true)}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg>

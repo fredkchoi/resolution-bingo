@@ -1,5 +1,6 @@
 "use client";
 import { api, type MyBoard } from "./client";
+import type { DraftItem } from "./draft";
 import { DraftStore, type DraftDeps, type Loaded } from "./draftStore";
 
 const KEY = "rb-draft:";
@@ -50,6 +51,37 @@ export function openDraft(loaded: MyBoard, url: string): DraftStore {
   stores.set(loaded.board.id, store);
   return store;
 }
+
+/**
+ * What someone wrote before they opened their emailed link. If they mistyped their address, whoever has it
+ * can end up with the account, and this is how their words come along when they join again.
+ */
+type Copy = { user: string; at: number; items: DraftItem[] };
+const KEEP_COPY = 30 * 24 * 60 * 60 * 1000;
+const copies = (): [string, Copy][] => {
+  try {
+    return Object.keys(localStorage)
+      .filter((k) => k.startsWith(`${KEY}copy:`))
+      .map((k): [string, Copy] => [k.slice(KEY.length), storage.read(k.slice(KEY.length)) as Copy])
+      .filter(([, c]) => Array.isArray(c?.items) && c.at > Date.now() - KEEP_COPY);
+  } catch {
+    return [];
+  }
+};
+export const keepCopy = (boardId: string, user: string, items: DraftItem[]) => storage.write(`copy:${boardId}`, items.length ? { user, at: Date.now(), items } : null);
+/** Written in this browser by anyone but this person, newest first. Without a person: by anyone. */
+export const writtenBefore = (user?: string) => copies().map(([, c]) => c).filter((c) => c.user !== user).sort((a, b) => b.at - a.at).flatMap((c) => c.items);
+/** They've confirmed their address, so the account is safely theirs. */
+export const forgetCopies = (user: string) => copies().forEach(([key, c]) => c.user === user && storage.write(key, null));
+/** The ones from an earlier account have been put back, or aren't wanted. */
+export const forgetWrittenBefore = (user: string) => copies().forEach(([key, c]) => c.user !== user && storage.write(key, null));
+
+/** The invite someone joined with, in case they have to join again. */
+export const keepInvite = (path: string) => storage.write("invite", path);
+export const lastInvite = () => {
+  const path = storage.read("invite");
+  return typeof path === "string" && path.startsWith("/join/") ? path : null;
+};
 
 /** Someone is signing out: leave nothing they wrote behind in this browser. */
 export function forgetDrafts() {

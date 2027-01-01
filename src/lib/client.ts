@@ -41,6 +41,8 @@ async function send<T>(path: string, method: string, body: unknown): Promise<T> 
       throw new ApiError(0, "offline", "Couldn't reach the app. Check your connection and try again.");
     });
     const data = await res.json().catch(() => ({}));
+    // This browser was put on hold while a page was open. The frame around the page asks again, and says so.
+    if (data.error === "on_hold" && path !== "/api/me") window.dispatchEvent(new Event("on-hold"));
     if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.message ?? "Something went wrong.");
     return data as T;
   } finally {
@@ -136,8 +138,8 @@ export type Square = {
 };
 export type Me = {
   user: { id: string; name: string; nameIsPlaceholder: boolean; email: string; emailConfirmed: boolean; avatarColor: string; largeText: boolean; emailOnTicks: boolean; emailMonthly: boolean };
-  /** When another browser got into this account, if it's on hold until they say it was them. */
-  otherBrowser: string | null;
+  /** Another browser that's on hold until they say whether it was them: when it got in, and when they asked for a link, if that was later. */
+  otherBrowser: { since: string; askedAt: string | null } | null;
   isSiteAdmin: boolean;
   viewingAs: boolean;
   groups: { id: string; name: string; role: "admin" | "member" }[];
@@ -180,6 +182,12 @@ export const MIN_DAY = "2020-01-01";
 export const MAX_DAY = "2100-12-31";
 /** End of a YYYY-MM-DD day in the viewer's time zone, or null for an empty or impossible date. */
 export const endOfDay = (d: string) => (/^\d{4}-\d\d-\d\d$/.test(d) && d >= MIN_DAY && d <= MAX_DAY ? new Date(`${d}T23:59:00`).toISOString() : null);
+/** "at 2:10 PM", with the day in front unless it's today. */
+export const fmtWhen = (iso: string) => {
+  const d = new Date(iso);
+  const time = `at ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+  return d.toDateString() === new Date().toDateString() ? time : `on ${fmtDate(iso)} ${time}`;
+};
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
 

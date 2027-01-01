@@ -20,28 +20,30 @@ export const safeScreen = (to: string | null | undefined) => (to && SCREENS.test
 /** Link emails one person can be sent in an hour. Fewer while nobody has shown the address is theirs. */
 const LINKS_PER_HOUR = { confirmed: 5, unconfirmed: 3 };
 
-type NewLink = { token: string } | { token: null; why: "just sent" | "too many" };
+type NewLink = { token: string } | { token: null; why: "just sent" | "too many" | "moved" };
 
 /**
  * Make a link for someone. With `limit`, only if they haven't been sent too many, so nobody can flood an
  * inbox or use up the day's Gmail. Counted with their row locked, so a burst of requests can't slip past.
  * The page's countdown can be skipped by reloading, so the gap between two is enforced here too, except
- * when the address has just been corrected.
+ * when the address has just been corrected. And if it has changed since `user` was read, there's no link:
+ * the email would hand whoever has the old address a way in.
  */
-async function newLink(ctx: Ctx, userId: string, { kind = "sign_in", limit = false, gap = true }: { kind?: "sign_in" | "notice"; limit?: boolean; gap?: boolean } = {}): Promise<NewLink> {
-  const now = ctx.now().getTime();
+async function newLink(ctx: Ctx, user: Pick<User, "id" | "email">, { kind = "sign_in", limit = false, gap = true }: { kind?: "sign_in" | "notice"; limit?: boolean; gap?: boolean } = {}): Promise<NewLink> {
+  const at = ctx.now().getTime();
   return ctx.db.transaction(async (tx) => {
-    const [user] = await tx.select({ confirmed: users.emailConfirmedAt }).from(users).where(eq(users.id, userId)).for("update");
+    const [now] = await tx.select({ email: users.email, confirmed: users.emailConfirmedAt }).from(users).where(eq(users.id, user.id)).for("update");
+    if (now?.email !== user.email) return { token: null, why: "moved" };
     if (limit) {
       const recent = await tx
         .select({ createdAt: loginTokens.createdAt })
         .from(loginTokens)
-        .where(and(eq(loginTokens.userId, userId), eq(loginTokens.kind, "sign_in"), gt(loginTokens.createdAt, new Date(now - 60 * 60 * 1000))));
-      if (gap && recent.some((t) => t.createdAt.getTime() > now - SIGN_IN_EMAIL_GAP)) return { token: null, why: "just sent" };
-      if (recent.length >= (user?.confirmed ? LINKS_PER_HOUR.confirmed : LINKS_PER_HOUR.unconfirmed)) return { token: null, why: "too many" };
+        .where(and(eq(loginTokens.userId, user.id), eq(loginTokens.kind, "sign_in"), gt(loginTokens.createdAt, new Date(at - 60 * 60 * 1000))));
+      if (gap && recent.some((t) => t.createdAt.getTime() > at - SIGN_IN_EMAIL_GAP)) return { token: null, why: "just sent" };
+      if (recent.length >= (now.confirmed ? LINKS_PER_HOUR.confirmed : LINKS_PER_HOUR.unconfirmed)) return { token: null, why: "too many" };
     }
     const token = newToken();
-    await tx.insert(loginTokens).values({ userId, tokenHash: hashToken(token), kind, createdAt: new Date(now), expiresAt: new Date(now + LOGIN_LINK_TTL) });
+    await tx.insert(loginTokens).values({ userId: user.id, tokenHash: hashToken(token), kind, createdAt: new Date(at), expiresAt: new Date(at + LOGIN_LINK_TTL) });
     return { token };
   });
 }
@@ -50,6 +52,7 @@ async function newLink(ctx: Ctx, userId: string, { kind = "sign_in", limit = fal
  * Email someone a reusable, year-long sign-in link. Every email carries one. Add `&to=` and a screen
  * (see safeScreen) to the link to open that screen instead of the front page. A "notice" is news rather
  * than a link they asked for, so it doesn't use up their sign-in requests. `token` is a link already made.
+ * False if it wasn't sent because their address has changed since.
  */
 export async function mailWithLink(
   ctx: Ctx,
@@ -57,8 +60,9 @@ export async function mailWithLink(
   subject: string,
   content: (link: string) => EmailContent,
   { kind, token: made }: { kind?: "sign_in" | "notice"; token?: string } = {},
-): Promise<void> {
-  const token = made ?? (await newLink(ctx, user.id, { kind })).token!;
+): Promise<boolean> {
+  const token = made ?? (await newLink(ctx, user, { kind })).token;
+  if (!token) return false;
   const { html, text } = renderEmail(content(`${ctx.appUrl}/api/auth/verify?token=${token}`));
   try {
     await ctx.sendMail({ to: user.email, subject, text, html });
@@ -70,6 +74,7 @@ export async function mailWithLink(
       .where(eq(loginTokens.tokenHash, hashToken(token)));
     throw err;
   }
+  return true;
 }
 
 /** `to` is the screen it opens; see safeScreen. */
@@ -104,8 +109,10 @@ export async function sendWelcomeEmail(ctx: Ctx, user: User, { groupName, to, to
 
 /** Someone with an account typed their address on an invite. "wait": they've been sent several already. */
 export async function emailWayIn(ctx: Ctx, user: User, to?: string): Promise<"sent" | "wait" | "failed"> {
-  const link = await newLink(ctx, user.id, { limit: true });
-  if (!link.token) return "why" in link && link.why === "too many" ? "wait" : "sent";
+  // Noted even when no email goes out, or someone already in the account could use up the limit to hide that the real person asked.
+  await ctx.db.update(users).set({ askedToGetInAt: ctx.now() }).where(and(eq(users.id, user.id), isNull(users.emailConfirmedAt)));
+  const link = await newLink(ctx, user, { limit: true });
+  if (link.token === null) return link.why === "too many" ? "wait" : link.why === "moved" ? "failed" : "sent";
   try {
     await sendSignInEmail(ctx, user, { to, token: link.token });
     return "sent";
@@ -132,8 +139,8 @@ export async function confirmEmailAgain(ctx: Ctx, viewer: Viewer, rawEmail?: str
       const [now] = await tx.select().from(users).where(eq(users.id, user.id)).for("update");
       if (!now || now.emailConfirmedAt) throw confirmed();
       const changed = email !== now.email;
-      const link = await newLink({ ...ctx, db: tx as unknown as Ctx["db"] }, user.id, { limit: true, gap: !changed });
-      if (!link.token) throw new AppError(409, "too_many", "why" in link && link.why === "just sent" ? "We've only just sent one. Give it a minute to arrive." : "We've sent a few already. Please wait an hour before trying again.");
+      const link = await newLink({ ...ctx, db: tx as unknown as Ctx["db"] }, now, { limit: true, gap: !changed });
+      if (link.token === null) throw new AppError(409, "too_many", link.why === "just sent" ? "We've only just sent one. Give it a minute to arrive." : "We've sent a few already. Please wait an hour before trying again.");
       if (changed) {
         await tx.update(users).set({ email }).where(eq(users.id, user.id));
         await tx.update(loginTokens).set({ revokedAt: ctx.now() }).where(and(eq(loginTokens.userId, user.id), isNull(loginTokens.revokedAt), ne(loginTokens.tokenHash, hashToken(link.token))));
@@ -148,8 +155,8 @@ export async function confirmEmailAgain(ctx: Ctx, viewer: Viewer, rawEmail?: str
 }
 
 /** Tell someone the site admin has put them in charge of a new group. */
-export async function sendRunGroupEmail(ctx: Ctx, user: User, from: string, groupName: string): Promise<void> {
-  await mailWithLink(ctx, user, `You're running ${groupName} on Resolution Bingo`, (link) => ({
+export async function sendRunGroupEmail(ctx: Ctx, user: User, from: string, groupName: string): Promise<boolean> {
+  return mailWithLink(ctx, user, `You're running ${groupName} on Resolution Bingo`, (link) => ({
     preview: `${from} started a bingo and put you in charge.`,
     heading: `You're running ${groupName}`,
     paragraphs: [
@@ -209,14 +216,33 @@ export async function signInWithToken(ctx: Ctx, token: string, here?: string): P
 }
 
 /** Put an unconfirmed account's browsers on hold, when it's about to be trusted with more than it joined for. */
-export async function holdUnconfirmed(ctx: Ctx, user: User): Promise<void> {
-  if (!user.emailConfirmedAt) await ctx.db.update(sessions).set({ heldAt: ctx.now() }).where(and(eq(sessions.userId, user.id), isNull(sessions.heldAt)));
+export async function holdUnconfirmed(ctx: Ctx, userId: string): Promise<void> {
+  await ctx.db.transaction(async (tx) => {
+    // Locked, so a link being opened right now is either waited for, or finds nothing left to hold.
+    const [now] = await tx.select({ confirmed: users.emailConfirmedAt }).from(users).where(eq(users.id, userId)).for("update");
+    if (now && !now.confirmed) await tx.update(sessions).set({ heldAt: ctx.now() }).where(and(eq(sessions.userId, userId), isNull(sessions.heldAt)));
+  });
 }
 
-/** When another browser on hold first got in, or null if there isn't one. */
-export async function otherBrowser(ctx: Ctx, userId: string): Promise<Date | null> {
-  const [s] = await ctx.db.select({ since: sessions.createdAt }).from(sessions).where(and(eq(sessions.userId, userId), isNotNull(sessions.heldAt))).orderBy(sessions.createdAt).limit(1);
-  return s?.since ?? null;
+/**
+ * Another browser that's on hold: when it got in, and when this person asked to be let in, if that was
+ * later. Someone who had to ask may well not be the one who was already there.
+ */
+export async function otherBrowser(ctx: Ctx, user: User): Promise<{ since: Date; askedAt: Date | null } | null> {
+  const [s] = await ctx.db.select({ since: sessions.createdAt }).from(sessions).where(and(eq(sessions.userId, user.id), isNotNull(sessions.heldAt))).orderBy(sessions.createdAt).limit(1);
+  const asked = user.askedToGetInAt;
+  return s ? { since: s.since, askedAt: asked && asked > s.since ? asked : null } : null;
+}
+
+/** The address this browser got in with, if it's on hold. Otherwise null. */
+export async function onHold(ctx: Ctx, sessionToken: string | undefined): Promise<string | null> {
+  if (!sessionToken) return null;
+  const [s] = await ctx.db
+    .select({ email: users.email })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(and(eq(sessions.tokenHash, hashToken(sessionToken)), gt(sessions.expiresAt, ctx.now()), isNotNull(sessions.heldAt)));
+  return s?.email ?? null;
 }
 
 /** "Was that you?" Yes lets the browsers on hold back in; no signs them out. */
@@ -251,8 +277,8 @@ export async function getViewer(ctx: Ctx, sessionToken: string | undefined): Pro
   if (!session) return null;
   const [row] = await ctx.db.select().from(users).where(eq(users.id, session.userId));
   if (!row) return null;
-  // Site admin follows the current config, not what was true at sign-in.
-  const actor = { ...row, isSiteAdmin: ctx.siteAdminEmails.includes(row.email) };
+  // Site admin follows the current config, not what was true at sign-in, and only for someone who has shown the address is theirs.
+  const actor = { ...row, isSiteAdmin: Boolean(row.emailConfirmedAt) && ctx.siteAdminEmails.includes(row.email) };
   let user = actor;
   if (session.actingAsUserId && actor.isSiteAdmin) {
     const [target] = await ctx.db.select().from(users).where(eq(users.id, session.actingAsUserId));

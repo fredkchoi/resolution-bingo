@@ -23,7 +23,7 @@ function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
   if (board.error && !board.data) return <main className="page narrow"><p className="error">{board.error.message}</p></main>;
   if (!board.data) return <Skeleton />;
   if (board.data.board.status === "draft") {
-    return <Entry groupId={groupId} name={me.user.name} initial={board.data} onLocked={(late) => (setLate(Boolean(late)), rememberBoard(groupId, "locked"), board.setData(null), board.reload(), group.reload())} />;
+    return <Entry groupId={groupId} me={me} initial={board.data} onLocked={(late) => (setLate(Boolean(late)), rememberBoard(groupId, "locked"), board.setData(null), board.reload(), group.reload())} />;
   }
   const theme = board.data.board.theme;
   const others = group.data?.members.filter((m) => m.membershipId !== group.data?.myMembershipId) ?? [];
