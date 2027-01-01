@@ -1,10 +1,12 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { api, fmtDue, type MyBoard } from "@/lib/client";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { api, fmtDue, useApi, type MyBoard, type OtherBoards } from "@/lib/client";
+import { DIFFICULTIES as DIFFS, type Diff, type DraftItem } from "@/lib/draft";
+import { openDraft } from "@/lib/drafts";
 import { THEME_COLORS } from "@/lib/themes";
+import { AddFromOthers } from "./AddFromOthers";
+import { Toast } from "./Toast";
 
-type Diff = "easy" | "medium" | "hard";
-const DIFFS: Diff[] = ["easy", "medium", "hard"];
 const HELP: Record<Diff, string> = {
   easy: "Easy: you'd be surprised if you didn't manage it.",
   medium: "Medium: takes real effort, but you'd bet on yourself.",
@@ -12,119 +14,53 @@ const HELP: Record<Diff, string> = {
 };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-type Draft = { texts: Record<Diff, string[]>; theme: string };
-const toBody = (boardId: string, draft: Draft) => ({
-  boardId,
-  theme: draft.theme,
-  items: DIFFS.flatMap((d) => draft.texts[d].filter((t) => t.trim()).map((text) => ({ text: text.trim(), difficulty: d }))),
-});
-/** What a draft says, whatever order its lines are in. */
-const print = (theme: string, items: { text: string; difficulty: Diff }[]) =>
-  JSON.stringify([theme, ...items.map((i) => `${i.difficulty} ${i.text}`).sort()]);
-
-/**
- * Typing the server hasn't confirmed yet, by board. It outlives this screen: someone who leaves and
- * comes straight back starts from here, not from a server copy that may be a save behind.
- * `failed` means its last save didn't get through.
- */
-const unsaved = new Map<string, { draft: Draft; url: string; failed: boolean }>();
-/** Versions of each board this tab has loaded or sent. Any other version was written somewhere else, and is newer. */
-const known = new Map<string, Set<string>>();
-const know = (id: string, version: string) => known.set(id, (known.get(id) ?? new Set()).add(version));
-/** Unsaved typing to start from, unless the board has been changed on another device since. */
-function restore({ board, resolutions }: MyBoard): Draft | undefined {
-  const version = print(board.theme, resolutions);
-  if (unsaved.has(board.id) && !known.get(board.id)?.has(version)) unsaved.delete(board.id);
-  know(board.id, version);
-  return unsaved.get(board.id)?.draft;
-}
-// Closing the tab: send whatever hasn't landed. It can't wait its turn, and it may be from a screen just left.
-if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", () => {
-    for (const [id, { draft, url, failed }] of unsaved) {
-      if (!failed) fetch(url, { method: "PUT", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(toBody(id, draft)) }).catch(() => {});
-    }
-  });
-}
-/** The last save sent for each board. Saves go one at a time, so an older one can't land last. */
-const sending = new Map<string, Promise<unknown>>();
-
 /** Draft screen: 8 easy, 8 medium, 8 hard, a color, then shuffle and lock. Saves as you type. */
 export function Entry({ groupId, initial, onLocked }: { groupId: string; initial: MyBoard; onLocked: () => void }) {
-  const id = initial.board.id;
   const url = `/api/groups/${groupId}/board`;
-  const [restored] = useState(() => restore(initial));
-  const [texts, setTexts] = useState<Record<Diff, string[]>>(() => {
-    if (restored) return restored.texts;
-    const t = { easy: [], medium: [], hard: [] } as Record<Diff, string[]>;
-    for (const d of DIFFS) {
-      const have = initial.resolutions.filter((r) => r.difficulty === d).map((r) => r.text);
-      t[d] = [...have, ...Array(8).fill("")].slice(0, 8);
-    }
-    return t;
-  });
-  const [theme, setTheme] = useState(restored?.theme ?? initial.board.theme);
+  // The words live in the store, not here, so leaving this screen and coming back can't lose or repeat any.
+  const [store] = useState(() => openDraft(initial, url));
+  const { texts, theme, status, problem, left, toast } = useSyncExternalStore(store.subscribe, store.get, store.get);
   const [tab, setTab] = useState<Diff>("easy");
-  const [saved, setSaved] = useState<"saved" | "unsaved" | "saving" | "error">(restored ? "unsaved" : "saved");
-  const [err, setErr] = useState<string | null>(null);
+  const [lockProblem, setLockProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [locking, setLocking] = useState(false);
-  const dirty = useRef(Boolean(restored));
+  useEffect(() => () => {
+    store.active = null;
+    void store.flush();
+  }, [store]);
+  // Locked on another device while this one was open.
+  const lockedElsewhere = status === "locked" && !locking;
+  useEffect(() => {
+    if (lockedElsewhere) onLocked();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedElsewhere]);
 
-  const latest = useRef<Draft>({ texts, theme });
-  useEffect(() => {
-    latest.current = { texts, theme };
-    if (dirty.current) unsaved.set(id, { draft: latest.current, url, failed: false });
-  }, [id, url, texts, theme]);
-  /** Resolves "ok" when the save landed, "locked" if the board is already locked. One at a time. */
-  const save = (): Promise<"ok" | "locked" | "failed"> => {
-    dirty.current = false;
-    setSaved("saving");
-    const draft = latest.current;
-    const body = toBody(id, draft);
-    know(id, print(body.theme, body.items));
-    const mine = () => (unsaved.get(id)?.draft === draft ? unsaved.get(id) : undefined);
-    const run: Promise<"ok" | "locked" | "failed"> = (sending.get(id) ?? Promise.resolve()).then(() =>
-      api(url, { method: "PUT", body }).then(
-        () => {
-          if (mine()) unsaved.delete(id);
-          // Not "saved" yet if a newer save is waiting behind this one.
-          setSaved(dirty.current || sending.get(id) !== run ? "unsaved" : "saved");
-          return "ok" as const;
-        },
-        (e) => {
-          const { code } = e as { code?: string };
-          if (code === "locked" || code === "other_board") unsaved.delete(id);
-          if (code === "locked") return "locked" as const;
-          const kept = mine();
-          if (kept) kept.failed = true;
-          setSaved("error");
-          setErr((e as Error).message);
-          return "failed" as const;
-        },
-      ),
-    );
-    sending.set(id, run);
-    return run;
+  const others = useApi<OtherBoards>(`${url}/others`).data?.boards ?? [];
+  const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const closeAdding = () => {
+    setAdding(false);
+    addButton.current?.focus();
   };
-  const touch = () => {
-    dirty.current = true;
-    setSaved("unsaved");
+  /** Fill empty lines only; anything already written stays where it is. */
+  const add = (items: DraftItem[]) => {
+    const next = { ...texts };
+    for (const d of DIFFS) {
+      const queue = items.filter((i) => i.difficulty === d).map((i) => i.text);
+      next[d] = texts[d].map((v) => (v.trim() ? v : (queue.shift() ?? v)));
+    }
+    store.edit({ texts: next });
+    store.say(`Added ${items.length}. Change anything you like before you lock.`);
+    closeAdding();
   };
-  // Autosave a moment after the last change.
-  useEffect(() => {
-    if (!dirty.current) return;
-    const t = setTimeout(save, 800);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [texts, theme]);
-  // Leaving with unsaved typing: send it on the way out.
-  useEffect(() => {
-    return () => {
-      if (dirty.current) save();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
+  /** One that didn't fit, now that there's an empty line for it. */
+  const putBack = (item: DraftItem) => {
+    const at = texts[item.difficulty].findIndex((v) => !v.trim());
+    if (at === -1) return;
+    store.edit({ texts: { ...texts, [item.difficulty]: texts[item.difficulty].map((v, n) => (n === at ? item.text : v)) } });
+    store.dropLeft(item);
+    setTab(item.difficulty);
+  };
 
   const count = (d: Diff) => texts[d].filter((t) => t.trim()).length;
   const total = DIFFS.reduce((n, d) => n + count(d), 0);
@@ -135,19 +71,25 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
 
   async function lock() {
     setLocking(true);
-    setErr(null);
+    setLockProblem(null);
+    const COMBINED = "Your card was changed on another device too, so it isn't locked yet. Look over the combined card, then lock it.";
     try {
-      // Finish any pending save first, so the lock sees the final wording.
-      const result = await save();
+      const merges = store.merges;
+      // Finish saving first, so the lock sees the final wording.
+      const result = await store.flush();
       // Already locked (a retry after the first attempt's reply was lost): that is success.
       if (result === "locked") return onLocked();
       if (result === "failed") throw new Error("Couldn't save your latest changes, so the board was not locked. Try again.");
-      await api(`/api/groups/${groupId}/board/lock`, { method: "POST", body: {} });
+      if (store.merges !== merges) throw new Error(COMBINED);
+      // Names the save on screen, in case another device gets in at this very moment.
+      await api(`/api/groups/${groupId}/board/lock`, { method: "POST", body: { seq: store.seq } });
+      store.close();
       onLocked();
     } catch (e) {
-      // Already locked (say, a retry after a slow first attempt): that is success.
-      if ((e as { code?: string }).code === "locked") return onLocked();
-      setErr((e as Error).message);
+      const { code, message } = e as { code?: string; message: string };
+      if (code === "locked") return store.close(), onLocked();
+      if (code === "changed") void store.refresh();
+      setLockProblem(code === "changed" ? COMBINED : message);
       setLocking(false);
       setConfirming(false);
     }
@@ -160,6 +102,27 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
       <p className="note">
         {late ? "The deadline has passed. Ask your group admin for more time." : `${deadline ? `Due ${fmtDue(deadline)}. ` : ""}Saved as you type, so you can come back. Your game starts when you lock your board.`}
       </p>
+      {others.length > 0 && (
+        <button ref={addButton} className="btn" onClick={() => setAdding(true)}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg>
+          Add from my other {others.length === 1 ? "board" : "boards"}
+        </button>
+      )}
+      {left.length > 0 && (
+        <div className="card stack" style={{ gap: "0.5rem" }} role="group" aria-labelledby="left-title">
+          <strong id="left-title" role="status">{left.length === 1 ? "This one didn\u2019t fit" : "These didn\u2019t fit"}</strong>
+          <span className="muted">There wasn&rsquo;t room for everything from both your devices. Clear a line below to make room, then add {left.length === 1 ? "it" : "them"} back.</span>
+          <ul className="links">
+            {left.map((i) => (
+              <li key={`${i.difficulty} ${i.text}`}>
+                <span><strong>{i.text}</strong><small>{cap(i.difficulty)}{count(i.difficulty) === 8 && " \u00b7 no empty lines yet"}</small></span>
+                <button className="btn" disabled={count(i.difficulty) === 8} aria-label={`Add ${i.text}`} onClick={() => putBack(i)}>Add</button>
+              </li>
+            ))}
+          </ul>
+          <button className="btn text" style={{ alignSelf: "flex-start", paddingLeft: 0 }} onClick={() => store.dropLeft()}>Leave {left.length === 1 ? "it" : "them"} out</button>
+        </div>
+      )}
       <div className="tabs" role="group" aria-label="Difficulty">
         {DIFFS.map((d) => (
           <button key={d} aria-pressed={tab === d} className={count(d) === 8 ? "full" : ""} onClick={() => setTab(d)}>
@@ -177,10 +140,9 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
               value={value}
               maxLength={140}
               placeholder="Type a resolution"
-              onChange={(e) => {
-                touch();
-                setTexts((t) => ({ ...t, [tab]: t[tab].map((v, j) => (j === i ? e.target.value : v)) }));
-              }}
+              onFocus={() => (store.active = { difficulty: tab, line: i })}
+              onBlur={() => (store.active = null)}
+              onChange={(e) => store.edit({ texts: { ...texts, [tab]: texts[tab].map((v, j) => (j === i ? e.target.value : v)) } })}
             />
           </label>
         ))}
@@ -195,13 +157,13 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
               style={{ background: t.color }}
               aria-label={t.name}
               aria-pressed={theme === key}
-              onClick={() => (touch(), setTheme(key))}
+              onClick={() => theme !== key && store.edit({ theme: key })}
             />
           ))}
         </div>
         <span className="muted" style={{ fontSize: "0.875rem" }}>You can change the color later.</span>
       </div>
-      {err && <p className="error" role="alert">{err}</p>}
+      {(lockProblem ?? problem) && <p className="error" role="alert">{lockProblem ?? problem}</p>}
       {!confirming ? (
         <button className="btn primary big" disabled={total < 24 || late} onClick={() => setConfirming(true)}>
           Shuffle and lock my board ({total} of 24)
@@ -217,8 +179,10 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
         </div>
       )}
       <p className="muted" style={{ textAlign: "center", fontSize: "0.875rem" }} aria-live="polite">
-        {saved === "saving" || saved === "unsaved" ? "Saving…" : saved === "error" ? "Couldn't save. Check your connection." : "All changes saved."}
+        {status === "saving" || status === "waiting" ? "Saving…" : status === "error" ? "Couldn't save. Trying again…" : status === "stuck" ? "Not saved." : "All changes saved."}
       </p>
+      {toast && <Toast key={toast.id} text={toast.text} onDone={store.hush} />}
+      {adding && <AddFromOthers boards={others} texts={texts} onAdd={add} onClose={closeAdding} />}
     </main>
   );
 }

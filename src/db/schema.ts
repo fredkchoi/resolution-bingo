@@ -61,6 +61,8 @@ export const groupCreateLinks = pgTable("group_create_links", {
   id: id(),
   tokenHash: text("token_hash").notNull().unique(),
   note: text("note"), // who it was made for
+  /** Kept while the link is unused, so the site admin can copy it again. Cleared once it's used. */
+  token: text("token"),
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),
@@ -119,6 +121,9 @@ export const boards = pgTable(
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     /** Group admin can let one person submit after the season deadline. */
     deadlineOverride: timestamp("deadline_override", { withTimezone: true }),
+    /** Saves of the draft are numbered, and the last few are remembered by ID; see `Saves` in lib/draft. */
+    draftSeq: integer("draft_seq").notNull().default(0),
+    draftLog: text("draft_log").array().notNull().default([]),
     createdAt: createdAt(),
   },
   // One board per member per year.

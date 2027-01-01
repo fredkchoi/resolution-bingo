@@ -24,3 +24,11 @@ export class AppError extends Error {
 }
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+/** Did the database give this error code, however deeply it is wrapped? */
+export function hasPgCode(err: unknown, code: string): boolean {
+  for (let e = err as { code?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) {
+    if (e.code === code) return true;
+  }
+  return false;
+}

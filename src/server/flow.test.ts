@@ -1,16 +1,21 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { events } from "@/db/schema";
 import { getViewer, requestSignIn, signInWithToken, signOutEverywhere, type Viewer } from "./auth";
-import { editText, getMyBoard, lockBoard, saveDraft, setDone, setTheme, type DraftItem } from "./boards";
+import { editText, getMyBoard, lockBoard, myOtherBoards, saveDraft, setDone, setTheme, type DraftItem } from "./boards";
 import {
   adminOverview,
+  clearOldGroupLinks,
   createGroup,
   createGroupDirectly,
   createGroupLink,
+  deleteGroup,
   extendDeadlineFor,
   getGroupView,
+  groupStake,
   joinGroup,
   listMyGroups,
   openSeason,
+  removeGroupLink,
   removeMember,
   restoreMember,
   rotateInviteCode,
@@ -138,7 +143,7 @@ describe("sign-in limits", () => {
 describe("groups", () => {
   it("only the site admin can make group links, and each works once", async () => {
     const { anthea, token } = await setup();
-    await expect(createGroupLink(t.ctx, anthea)).rejects.toThrow("Site admin only");
+    await expect(createGroupLink(t.ctx, anthea, "someone")).rejects.toThrow("Site admin only");
     await expect(
       createGroup(t.ctx, { token, groupName: "Again", admin: { name: "X", email: "x@example.com" }, year: 2027, deadline }),
     ).rejects.toThrow();
@@ -195,7 +200,7 @@ describe("groups", () => {
     t.ctx.siteAdminEmails = [];
     const now = (await getViewer(t.ctx, session))!;
     expect(now.actor.isSiteAdmin).toBe(false);
-    await expect(createGroupLink(t.ctx, now)).rejects.toThrow("Site admin only");
+    await expect(createGroupLink(t.ctx, now, "someone")).rejects.toThrow("Site admin only");
     expect(fred.actor.isSiteAdmin).toBe(true);
   });
 
@@ -229,6 +234,20 @@ describe("boards", () => {
     await expect(setTheme(t.ctx, anthea, group.id, "neon")).rejects.toThrow("Unknown color");
   });
 
+  it("won't replace a draft with one written from an older version", async () => {
+    const { anthea, group } = await setup();
+    const say = (...texts: string[]): DraftItem[] => texts.map((text) => ({ text, difficulty: "easy" }));
+    await saveDraft(t.ctx, anthea, group.id, { items: say("phone"), save: "p1", base: 0 });
+    await expect(saveDraft(t.ctx, anthea, group.id, { items: say("laptop"), save: "l1", base: 0 })).rejects.toThrow("another device");
+    expect((await getMyBoard(t.ctx, anthea, group.id)).resolutions.map((r) => r.text)).toEqual(["phone"]);
+    // Its own save, whose answer got lost, doesn't count as someone else's.
+    await saveDraft(t.ctx, anthea, group.id, { items: say("phone", "phone too"), save: "p2", base: 0, sent: ["p1"] });
+    const { board } = await getMyBoard(t.ctx, anthea, group.id);
+    expect(board).toMatchObject({ draftSeq: 2, draftLog: ["p1", "p2"] });
+    await expect(lockBoard(t.ctx, anthea, group.id, 1)).rejects.toThrow("another device");
+    expect((await getMyBoard(t.ctx, anthea, group.id)).resolutions).toHaveLength(2);
+  });
+
   it("rejects more than 8 of one difficulty", async () => {
     const { anthea, group } = await setup();
     const nine = Array.from({ length: 9 }, (_, i) => ({ text: `e${i}`, difficulty: "easy" as const }));
@@ -245,6 +264,9 @@ describe("boards", () => {
     await expect(
       extendDeadlineFor(t.ctx, anthea, group.id, m.membershipId, new Date("2027-01-15T00:00:00Z")),
     ).rejects.toThrow("Group admin only");
+    await extendDeadlineFor(t.ctx, fred, group.id, m.membershipId, new Date("2027-01-15T00:00:00Z"));
+    expect((await getGroupView(t.ctx, anthea, group.id)).myDeadline).toEqual(new Date("2027-01-15T00:00:00Z"));
+    expect((await getGroupView(t.ctx, fred, group.id)).myDeadline).toEqual(deadline);
     // An earlier personal date never shortens a later group deadline.
     await extendDeadlineFor(t.ctx, fred, group.id, m.membershipId, new Date("2027-01-05T00:00:00Z"));
     await setDeadline(t.ctx, fred, group.id, new Date("2027-01-20T00:00:00Z"));
@@ -308,6 +330,115 @@ describe("boards", () => {
     const mom = await signIn("mom@example.com");
     await expect(setDone(t.ctx, mom, at(0).id, true)).rejects.toThrow("not your board");
     await expect(editText(t.ctx, mom, at(0).id, "hacked")).rejects.toThrow("not your board");
+  });
+});
+
+describe("deleting a group", () => {
+  it("is for the site admin, needs the name, and leaves people and other groups alone", async () => {
+    const { fred, anthea, group } = await setup();
+    const other = (await createGroupDirectly(t.ctx, fred, { groupName: "Runners", year: 2027, deadline: null, join: true })).group.id;
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    const { resolutions } = await lockBoard(t.ctx, anthea, group.id);
+    await setDone(t.ctx, anthea, resolutions[0].id, true);
+    await expect(groupStake(t.ctx, anthea, group.id)).rejects.toThrow("Site admin only");
+    await expect(deleteGroup(t.ctx, anthea, group.id, { name: "Choi family", boards: 9 })).rejects.toThrow("Site admin only");
+    await expect(deleteGroup(t.ctx, fred, group.id, { name: "Runners", boards: 9 })).rejects.toThrow("nothing was deleted");
+    await deleteGroup(t.ctx, fred, group.id, { name: "Choi family", boards: 1 });
+    await expect(deleteGroup(t.ctx, fred, group.id, { name: "Choi family", boards: 1 })).rejects.toThrow("already be deleted");
+    expect((await adminOverview(t.ctx, fred)).groups.map((g) => g.group.id)).toEqual([other]);
+    expect(await t.ctx.db.select().from(events)).toEqual([]);
+    expect(await listMyGroups(t.ctx, anthea)).toEqual([]);
+    expect(await signIn("anthea@example.com")).toBeTruthy(); // the account is still there
+  });
+
+  it("counts other years and people who left, and stops if there's more than was shown", async () => {
+    const { fred, anthea, group } = await setup();
+    expect(await groupStake(t.ctx, fred, group.id)).toEqual({ boards: 0, people: 0 });
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    // Written after the dialog said "nothing here".
+    await expect(deleteGroup(t.ctx, fred, group.id, { name: "Choi family", boards: 0 })).rejects.toThrow("written more");
+    const m = (await getGroupView(t.ctx, fred, group.id)).members.find((x) => x.name === "Anthea")!;
+    await removeMember(t.ctx, fred, group.id, m.membershipId);
+    expect(await groupStake(t.ctx, fred, group.id)).toEqual({ boards: 1, people: 1 });
+    await saveDraft(t.ctx, fred, group.id, { items: full });
+    await openSeason(t.ctx, fred, group.id, 2028, null);
+    await saveDraft(t.ctx, fred, group.id, { items: full.slice(0, 3) });
+    expect(await groupStake(t.ctx, fred, group.id)).toEqual({ boards: 3, people: 2 });
+    expect((await getGroupView(t.ctx, fred, group.id)).season.year).toBe(2028);
+  });
+});
+
+describe("create-a-group links", () => {
+  it("stay copyable until used, then say what they made", async () => {
+    const { fred, anthea } = await setup(); // makes and uses one, called "family"
+    await expect(createGroupLink(t.ctx, fred, "  ")).rejects.toThrow("who the link is for");
+    const url = await createGroupLink(t.ctx, fred, " Mike ");
+    let links = (await adminOverview(t.ctx, fred)).groupLinks;
+    expect(links.find((l) => l.note === "family")).toMatchObject({ state: "used", url: null, groupName: "Choi family" });
+    expect(links.find((l) => l.note === "Mike")).toMatchObject({ state: "waiting", url });
+    const mike = links.find((l) => l.note === "Mike")!;
+    await expect(removeGroupLink(t.ctx, anthea, mike.id)).rejects.toThrow("Site admin only");
+    t.setNow(new Date("2027-03-01T12:00:00Z"));
+    links = (await adminOverview(t.ctx, fred)).groupLinks;
+    expect(links.find((l) => l.note === "Mike")).toMatchObject({ state: "expired", url: null });
+    // Cancelled links stop working; groups made with a used one stay.
+    t.setNow(new Date("2027-01-02T12:05:00Z"));
+    await removeGroupLink(t.ctx, fred, mike.id);
+    await expect(createGroup(t.ctx, { token: new URL(url).searchParams.get("token")!, groupName: "X", admin: { name: "M", email: "m@example.com" }, year: 2027, deadline: null })).rejects.toThrow("used or has expired");
+    await createGroupLink(t.ctx, fred, "Still waiting");
+    await clearOldGroupLinks(t.ctx, fred);
+    expect((await adminOverview(t.ctx, fred))).toMatchObject({ groupLinks: [{ note: "Still waiting", state: "waiting" }], groups: [{ group: { name: "Choi family" } }] });
+  });
+});
+
+describe("one person in two groups", () => {
+  it("offers their other boards, and ticks the same words on both", async () => {
+    const { fred, anthea, group } = await setup();
+    const runners = (await createGroupDirectly(t.ctx, fred, { groupName: "Runners", year: 2027, deadline: null, join: true })).group.id;
+    const code = (await getGroupView(t.ctx, fred, runners)).group.inviteCode!;
+    await joinGroup(t.ctx, { inviteCode: code, person: { name: "Anthea", email: "anthea@example.com" } });
+    // Drafts can be copied from too, and nobody else's resolutions ever show up.
+    await saveDraft(t.ctx, fred, group.id, { items: [{ text: "Fred's own", difficulty: "easy" }] });
+    await saveDraft(t.ctx, anthea, group.id, { items: full });
+    const offered = await myOtherBoards(t.ctx, anthea, runners);
+    expect(offered).toMatchObject([{ groupId: group.id, name: "Choi family" }]);
+    expect(offered[0].items).toHaveLength(24);
+    expect(await myOtherBoards(t.ctx, anthea, group.id)).toEqual([]);
+    const other = await signIn("fred@example.com");
+    expect((await myOtherBoards(t.ctx, other, runners))[0].items.map((i) => i.text)).toEqual(["Fred's own"]);
+
+    // Same words with different capitals and spaces; one reworded; one only on the second board.
+    const theirs = full.map((i, n) => (n === 0 ? { ...i, text: `  ${i.text.toUpperCase()}` } : n === 1 ? { ...i, text: "Something else" } : i));
+    const a = (await lockBoard(t.ctx, anthea, group.id)).resolutions;
+    const find = async (g: string, text: string) => (await getMyBoard(t.ctx, anthea, g)).resolutions.find((r) => r.text.toLowerCase() === text.toLowerCase())!;
+    // Ticking while the other board is still a draft leaves it alone.
+    await saveDraft(t.ctx, anthea, runners, { items: theirs });
+    expect((await setDone(t.ctx, anthea, a.find((r) => r.text === full[2].text)!.id, true)).also).toEqual([]);
+    await lockBoard(t.ctx, anthea, runners);
+    expect((await find(runners, full[2].text)).completedAt).toBeNull(); // done before it was locked here: starts unticked
+
+    expect((await setDone(t.ctx, anthea, (await find(group.id, full[0].text)).id, true)).also).toEqual(["Runners"]);
+    expect((await find(runners, full[0].text)).completedAt).not.toBeNull();
+    expect((await setDone(t.ctx, anthea, (await find(group.id, full[1].text)).id, true)).also).toEqual([]);
+    // Undo from the other side.
+    expect((await setDone(t.ctx, anthea, (await find(runners, full[0].text)).id, false)).also).toEqual(["Choi family"]);
+    expect((await find(group.id, full[0].text)).completedAt).toBeNull();
+    // Ticked at different times: undoing the new one leaves the old one and its date alone.
+    const early = (await find(group.id, full[2].text)).completedAt;
+    t.setNow(new Date("2027-01-03T12:00:00Z"));
+    expect((await setDone(t.ctx, anthea, (await find(runners, full[2].text)).id, true)).also).toEqual([]);
+    expect((await setDone(t.ctx, anthea, (await find(runners, full[2].text)).id, false)).also).toEqual([]);
+    expect((await find(group.id, full[2].text)).completedAt).toEqual(early);
+    // Both groups would hear about a tick, once each.
+    await setDone(t.ctx, anthea, (await find(group.id, full[5].text)).id, true);
+    await setDone(t.ctx, anthea, (await find(runners, full[5].text)).id, true);
+    const waiting = (await t.ctx.db.select().from(events)).filter((e) => e.emailStatus === "pending");
+    expect(waiting).toHaveLength(4); // full[2], full[1], and full[5] in both groups
+    // Removed from a group: that board stops following along.
+    const m = (await getGroupView(t.ctx, fred, runners)).members.find((x) => x.name === "Anthea")!;
+    await removeMember(t.ctx, fred, runners, m.membershipId);
+    expect((await setDone(t.ctx, anthea, (await find(group.id, full[6].text)).id, true)).also).toEqual([]);
+    expect(await myOtherBoards(t.ctx, anthea, group.id)).toEqual([]);
   });
 });
 

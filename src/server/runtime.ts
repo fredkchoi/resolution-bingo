@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import nodemailer, { type Transporter } from "nodemailer";
 import { getDb } from "@/db";
 import { getViewer, type Viewer } from "./auth";
-import { AppError, type Ctx } from "./context";
+import { AppError, type Ctx, hasPgCode } from "./context";
 import { labelWithClaude } from "./labels";
 
 export const SESSION_COOKIE = "rb_session";
@@ -80,13 +80,6 @@ export async function requireViewer(ctx: Ctx): Promise<Viewer> {
   const viewer = await getViewer(ctx, token);
   if (!viewer) throw new AppError(401, "signed_out", "Please sign in.");
   return viewer;
-}
-
-function hasPgCode(err: unknown, code: string): boolean {
-  for (let e = err as { code?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) {
-    if (e.code === code) return true;
-  }
-  return false;
 }
 
 /** Wrap a route handler: JSON out, AppError and validation errors mapped to status codes. */

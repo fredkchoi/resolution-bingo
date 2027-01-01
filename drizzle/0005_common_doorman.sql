@@ -1,0 +1,1 @@
+ALTER TABLE "group_create_links" ADD COLUMN "token" text;
