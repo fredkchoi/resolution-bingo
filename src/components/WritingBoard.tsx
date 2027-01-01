@@ -1,13 +1,11 @@
 import { CENTER } from "@/lib/lines";
 import { Icon } from "./Icon";
-
-/** The order squares fill in: scattered, since real positions aren't decided until the board locks. */
-const ORDER = [7, 18, 1, 13, 20, 4, 11, 22, 9, 15, 3, 24, 6, 17, 0, 14, 21, 8, 10, 2, 19, 23, 5, 16];
+import { FILL_ORDER } from "./MiniBoard";
 
 /** A face-down card that fills up as someone writes. Shows how many, never what. */
 export function WritingBoard({ name, entered }: { name: string; entered: number }) {
-  const written = new Map(ORDER.slice(0, entered).map((pos, i) => [pos, i]));
-  const next = entered < 24 ? ORDER[entered] : -1;
+  const written = new Map(FILL_ORDER.slice(0, entered).map((pos, i) => [pos, i]));
+  const next = entered < 24 ? FILL_ORDER[entered] : -1;
   return (
     <div className="writing">
       <div className="grid" aria-hidden="true">

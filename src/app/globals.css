@@ -179,11 +179,12 @@ html[data-large="true"] .tile .label { font-size: clamp(10px, 18cqi, 0.8125rem);
 .tabs button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .tabs button[aria-pressed="true"] small { color: #fff; }
 .colors { padding: 0; }
-.colors > button { width: 100%; padding: 0.625rem 1rem; border: 0; border-radius: inherit; background: none; text-align: left; }
+.colors > button { flex-wrap: wrap; width: 100%; padding: 0.625rem 1rem; border: 0; border-radius: inherit; background: none; text-align: left; }
+.colors .grow { flex: 1 1 8rem; }
 .colors strong, .colors small { display: block; }
 .colors small { font-size: 0.875rem; }
 /* Looks like the other buttons; the whole row is what's pressed. */
-.colors .go { flex: none; padding: 0.4375rem 0.875rem; border: 1px solid var(--ink); border-radius: 999px; font-size: 0.875rem; font-weight: 700; line-height: 1.2; }
+.colors .go { flex: none; min-width: 5.25rem; text-align: center; padding: 0.4375rem 0.875rem; border: 1px solid var(--ink); border-radius: 999px; font-size: 0.875rem; font-weight: 700; line-height: 1.2; }
 .colors > button:hover .go { background: var(--tile); }
 .colors > button[aria-expanded="true"] .go { background: var(--ink); color: #fff; }
 .colors .swatches { padding: 0.375rem 1rem 1rem; }
@@ -325,6 +326,9 @@ html[data-large="true"] .tile .label { font-size: clamp(10px, 18cqi, 0.8125rem);
 .skeleton i { display: block; border-radius: 0.5rem; background: var(--tile); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pulse { 50% { opacity: 0.55; } }
+
+/* Over a page brought back by Back while it loads again. */
+.cover { position: fixed; inset: 0; z-index: 100; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; color: var(--muted); }
 
 /* celebration */
 .toast { position: fixed; left: 50%; top: 1rem; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 0.75rem 1.25rem; border-radius: 1.5rem; font-weight: 700; z-index: 40; width: max-content; max-width: calc(100vw - 2rem); text-align: center; }

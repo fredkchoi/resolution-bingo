@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
 import { fmtDue, useApi, type GroupView, type Me } from "@/lib/client";
-import { CENTER, closestLines, completedLines } from "@/lib/lines";
+import { closestLines, completedLines } from "@/lib/lines";
 import { themeColor } from "@/lib/themes";
 import { sameKey } from "@/lib/words";
 import { Avatar } from "./Icon";
+import { MiniBoard } from "./MiniBoard";
 import { Skeleton } from "./Skeleton";
 
 type Member = GroupView["members"][number];
@@ -50,12 +51,7 @@ function GroupCard({ view }: { view: GroupView }) {
   return (
     <Link href={`/g/${view.group.id}`} className="card home-card">
       <span className="top">
-        <span className="mini" aria-hidden="true">
-          {Array.from({ length: 25 }, (_, p) => {
-            const written = !locked && (p < CENTER ? p < entered : p - 1 < entered);
-            return <i key={p} style={{ background: p === CENTER ? "var(--gold)" : ticked.has(p) ? color : written ? `color-mix(in srgb, ${color} 24%, #fff)` : undefined }} />;
-          })}
-        </span>
+        <MiniBoard color={color} ticked={ticked} entered={locked ? 0 : entered} />
         <span className="stack grow" style={{ gap: "0.375rem", minWidth: 0 }}>
           <span className="eyebrow">{view.season.year}{view.myRole === "admin" && " · you run it"}</span>
           <h2>{view.group.name}</h2>

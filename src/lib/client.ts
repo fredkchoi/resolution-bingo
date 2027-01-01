@@ -53,11 +53,20 @@ async function send<T>(path: string, method: string, body: unknown): Promise<T> 
 }
 
 // Going Back can bring a page back exactly as it was left, even after signing out. If it shows someone's
-// own things, hide it and load it again. A half-filled form on a page anyone can open is left alone.
+// own things, cover it and load it again. A half-filled form on a page anyone can open is left alone.
 if (typeof window !== "undefined") {
   window.addEventListener("pageshow", (e) => {
     if (!e.persisted || !cache.has("/api/me")) return;
-    document.documentElement.style.visibility = "hidden";
+    // Something to tap, in case the loading is stopped or never finishes.
+    const cover = document.createElement("div");
+    cover.className = "cover";
+    const again = document.createElement("button");
+    again.className = "btn";
+    again.textContent = "Try again";
+    again.onclick = () => window.location.reload();
+    cover.append("Loading…", again);
+    for (const el of document.body.children) el.setAttribute("inert", "");
+    document.body.append(cover);
     window.location.reload();
   });
 }
