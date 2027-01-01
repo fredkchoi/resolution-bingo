@@ -4,6 +4,7 @@ import { assignPositions, completedLines, PER_DIFFICULTY, type Difficulty } from
 import type { Viewer } from "./auth";
 import { AppError, type Ctx } from "./context";
 import { ICONS } from "@/lib/icons";
+import { draftVersion } from "@/lib/draft";
 import { sameKey } from "@/lib/words";
 import { currentSeason, getMembership } from "./groups";
 import { fallbackLabel } from "./labels";
@@ -63,7 +64,7 @@ export async function saveDraft(
   ctx: Ctx,
   viewer: Viewer,
   groupId: string,
-  input: { items: DraftItem[]; theme?: string; boardId?: string },
+  input: { items: DraftItem[]; theme?: string; boardId?: string; known?: string[] },
 ) {
   const { board } = await getMyBoard(ctx, viewer, groupId);
   // A tab left open after someone else signed in would otherwise save one person's draft onto another's board.
@@ -86,6 +87,13 @@ export async function saveDraft(
     const [fresh] = await tx.select().from(boards).where(eq(boards.id, board.id)).for("update");
     if (fresh.status !== "draft") {
       throw new AppError(409, "locked", "This board is locked. Only wording can change now.");
+    }
+    // A save replaces the whole draft, so it must come from someone who has seen what's there now.
+    if (input.known) {
+      const now = await tx.select({ text: resolutions.text, difficulty: resolutions.difficulty }).from(resolutions).where(eq(resolutions.boardId, board.id));
+      if (!input.known.includes(draftVersion(now))) {
+        throw new AppError(409, "changed", "This card was changed on another device.");
+      }
     }
     await tx.delete(resolutions).where(eq(resolutions.boardId, board.id));
     if (items.length) {

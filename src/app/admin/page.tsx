@@ -99,7 +99,7 @@ function Dashboard({ reloadMe }: { reloadMe: () => void }) {
       <span className="muted">Only you see this. {data.groups.length} {data.groups.length === 1 ? "group" : "groups"} · {people} {people === 1 ? "person" : "people"} · {locked} {locked === 1 ? "board" : "boards"} locked.</span>
       <div className="admin-forms">
       {/* The menu needs to hear about a new group too, for the group switcher. */}
-      <CreateGroup onCreated={() => (reload(), reloadMe())} />
+      <CreateGroup groupIds={data.groups.map((g) => g.group.id)} onCreated={() => (reload(), reloadMe())} />
       <GroupLinks links={data.groupLinks} reload={reload} />
       </div>
       {deleted && <p className="note" role="status">{deleted} is deleted.</p>}

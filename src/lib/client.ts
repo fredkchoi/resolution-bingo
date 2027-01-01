@@ -152,7 +152,7 @@ export const localDay = (iso: string) => {
 export const MIN_DAY = "2020-01-01";
 export const MAX_DAY = "2100-12-31";
 /** End of a YYYY-MM-DD day in the viewer's time zone, or null for an empty or impossible date. */
-export const endOfDay = (d: string) => (/^2\d{3}-\d\d-\d\d$/.test(d) ? new Date(`${d}T23:59:00`).toISOString() : null);
+export const endOfDay = (d: string) => (/^\d{4}-\d\d-\d\d$/.test(d) && d >= MIN_DAY && d <= MAX_DAY ? new Date(`${d}T23:59:00`).toISOString() : null);
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
 

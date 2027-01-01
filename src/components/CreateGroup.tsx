@@ -7,7 +7,7 @@ import { BusyButton } from "./BusyButton";
 type Result = { groupId: string; groupName: string; emailSent: boolean | null };
 
 /** Site admin: start a group on the spot, run by you or by someone you name. */
-export function CreateGroup({ onCreated }: { onCreated: () => void }) {
+export function CreateGroup({ groupIds, onCreated }: { groupIds: string[]; onCreated: () => void }) {
   const now = new Date();
   const [f, setF] = useState({
     groupName: "",
@@ -70,7 +70,7 @@ export function CreateGroup({ onCreated }: { onCreated: () => void }) {
       )}
       {err && <p className="error" role="alert">{err}</p>}
       <BusyButton busy={busy} busyLabel="Creating…">Create group</BusyButton>
-      {done && (
+      {done && groupIds.includes(done.groupId) && (
         <p className="note" role="status">
           {done.groupName} is ready.{" "}
           {done.emailSent === true && `We've emailed ${done.admin} a sign-in link. `}

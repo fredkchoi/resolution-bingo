@@ -39,7 +39,7 @@ function AdminPanel({ view, reload }: { view: GroupView; reload: () => void }) {
       <label className="field">
         Due date for everyone (optional)
         <span className="row">
-          <input type="date" className="grow" min={MIN_DAY} max={MAX_DAY} value={date} onChange={(e) => setTyped({ value: e.target.value, half: e.target.validity.badInput, over: view.season.deadline })} onBlur={(e) => e.target.validity.badInput && setTyped({ value: "", half: true, over: view.season.deadline })} />
+          <input type="date" className="grow" min={MIN_DAY} max={MAX_DAY} value={date} onChange={(e) => setTyped({ value: e.target.value, half: e.target.validity.badInput, over: view.season.deadline })} onBlur={(e) => (current || e.target.validity.badInput) && setTyped({ value: e.target.value, half: e.target.validity.badInput, over: view.season.deadline })} />
           <button className="btn" disabled={end === view.season.deadline || Boolean(date && !end) || Boolean(current?.half)} onClick={() => run(() => api(`/api/groups/${gid}/season`, { method: "PATCH", body: { deadline: end } }), end ? `Due date is now ${fmtDate(end)}.` : "Due date removed.")}>Save</button>
         </span>
       </label>

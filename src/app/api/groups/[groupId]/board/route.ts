@@ -14,6 +14,8 @@ const draft = z.object({
     .max(24),
   theme: z.string().optional(),
   boardId: z.string().optional(),
+  /** Fingerprints of the versions the sender has seen; see draftVersion. */
+  known: z.array(z.string().max(20)).max(50).optional(),
 });
 
 /** Autosave the draft. */

@@ -16,7 +16,8 @@ function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
   useEffect(() => {
     if (status) rememberBoard(groupId, status);
   }, [groupId, status]);
-  if (board.error) return <main className="page narrow"><p className="error">{board.error.message}</p></main>;
+  // A refresh that fails behind a card already on screen must not take the card away.
+  if (board.error && !board.data) return <main className="page narrow"><p className="error">{board.error.message}</p></main>;
   if (!board.data) return <Skeleton />;
   if (board.data.board.status === "draft") {
     return <Entry groupId={groupId} initial={board.data} onLocked={() => (rememberBoard(groupId, "locked"), board.setData(null), board.reload(), group.reload())} />;

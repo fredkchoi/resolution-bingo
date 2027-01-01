@@ -300,7 +300,7 @@ export function Board({
         <FullCard
           text={`${mine ? "You" : ownerName} did all 24 resolutions, and every single line is a bingo.`}
           button={mine ? "See my finished board" : "See the finished board"}
-          onClose={() => (setFinale(false), openerRef.current?.focus())}
+          onClose={() => (setFinale(false), openNow.current || openerRef.current?.focus())}
         />
       )}
       {party && (

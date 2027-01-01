@@ -18,7 +18,8 @@ function ago(iso: string): string {
   if (mins < 60) return fmt.format(-Math.floor(mins), "minute");
   if (mins < 24 * 60) return fmt.format(-Math.floor(mins / 60), "hour");
   const days = Math.floor(mins / 60 / 24);
-  return days < 30 ? fmt.format(-days, "day") : fmt.format(-Math.floor(days / 30), "month");
+  if (days < 7) return fmt.format(-days, "day");
+  return days < 30 ? fmt.format(-Math.floor(days / 7), "week") : fmt.format(-Math.floor(days / 30), "month");
 }
 
 /** One group: your card as it stands, what's next, and who you're playing with. */
