@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { events, loginTokens, users } from "@/db/schema";
+import { events, loginTokens, mailLog, users } from "@/db/schema";
 import { getViewer, requestSignIn, safeScreen, signInWithToken, updateMe, type Viewer } from "./auth";
 import { getMyBoard, lockBoard, saveDraft, setDone } from "./boards";
 import { createGroupDirectly, getGroupView, joinGroup, removeMember } from "./groups";
@@ -154,7 +154,6 @@ describe("tick emails", () => {
     await updateMe(t.ctx, bo, { emailOnTicks: false });
     await updateMe(t.ctx, fred, { emailOnTicks: false });
     expect((await setDone(t.ctx, anthea, await goal(anthea, family.id, "easy goal 1"), true)).tells).toBe(false);
-    expect(t.wakeUps).toEqual([]);
   });
 
   it("tells someone once when the same resolution is ticked in two shared groups", async () => {
@@ -186,6 +185,98 @@ describe("tick emails", () => {
     expect(await sendTickEmails(t.ctx)).toBe(1);
     expect(to("bo")).toHaveLength(1);
     expect(to("fred")).toHaveLength(1);
+  });
+
+  it("still sends a tick that waited for a later one nobody would hear about", async () => {
+    const quiet = await makeGroup(fred, "Quiet", ["Anthea"]);
+    await lock(anthea, quiet.id);
+    await setDone(t.ctx, anthea, await goal(anthea, family.id, "easy goal 1"), true);
+    await updateMe(t.ctx, fred, { emailOnTicks: false });
+    await t.ctx.db.update(users).set({ name: "Anthea" }).where(eq(users.id, anthea.user.id));
+    at(3);
+    const { editText } = await import("./boards");
+    const elsewhere = await goal(anthea, quiet.id, "easy goal 2");
+    await editText(t.ctx, anthea, elsewhere, "Only here");
+    expect((await setDone(t.ctx, anthea, elsewhere, true)).tells).toBe(false);
+    expect(t.wakeUps).toHaveLength(2);
+    at(10.1);
+    await sendTickEmails(t.ctx); // the first wake-up: held back
+    expect(to("bo")).toHaveLength(0);
+    at(13.1);
+    await sendTickEmails(t.ctx); // the second one sends it
+    expect(to("bo")).toHaveLength(1);
+  });
+
+  it("doesn't lose an email that fails while another run is going", async () => {
+    await setDone(t.ctx, anthea, await goal(anthea, family.id, "easy goal 1"), true);
+    at(11);
+    const send = t.ctx.sendMail;
+    let overlapped = false;
+    t.ctx.sendMail = async (m) => {
+      if (!m.to.startsWith("bo")) return send(m);
+      // A second run starts while Bo's email is on its way, and finishes first.
+      if (!overlapped) {
+        overlapped = true;
+        await sendTickEmails(t.ctx);
+      }
+      throw new Error("connection lost");
+    };
+    await expect(sendTickEmails(t.ctx)).rejects.toThrow("could not be sent");
+    expect(await statuses()).toEqual(["pending"]);
+    t.ctx.sendMail = send;
+    at(13);
+    await sendTickEmails(t.ctx);
+    expect(to("bo")).toHaveLength(1);
+    expect(to("fred")).toHaveLength(1);
+    expect(await statuses()).toEqual(["sent"]);
+  });
+
+  it("picks up where a run was cut short", async () => {
+    await setDone(t.ctx, anthea, await goal(anthea, family.id, "easy goal 1"), true);
+    at(11);
+    const send = t.ctx.sendMail;
+    t.ctx.sendMail = () => new Promise(() => {}); // the server disappears mid-send
+    void sendTickEmails(t.ctx);
+    await new Promise((r) => setTimeout(r, 300));
+    t.ctx.sendMail = send;
+    at(12);
+    await sendTickEmails(t.ctx); // too soon to tell it's gone: the other person is told, and it stays open
+    expect(t.outbox).toHaveLength(1);
+    expect(await statuses()).toEqual(["pending"]);
+    at(17);
+    await sendTickEmails(t.ctx);
+    expect(t.outbox).toHaveLength(2);
+    expect(await statuses()).toEqual(["sent"]);
+  });
+
+  it("leaves room in the day's email for sign-in links", async () => {
+    await t.ctx.db.insert(mailLog).values(Array.from({ length: 299 }, (_, i) => ({ userId: bo.user.id, key: `old:${i}`, sentAt: t.ctx.now() })));
+    await setDone(t.ctx, anthea, await goal(anthea, family.id, "easy goal 1"), true);
+    at(11);
+    expect(await sendTickEmails(t.ctx)).toBe(1);
+    expect(await statuses()).toEqual(["pending"]);
+    await t.ctx.db.update(mailLog).set({ sentAt: new Date(START - 24 * 60 * MIN) }).where(like(mailLog.key, "old:%"));
+    at(30);
+    expect(await sendTickEmails(t.ctx)).toBe(1);
+    expect(new Set(t.outbox.map((m) => m.to)).size).toBe(2);
+  });
+
+  it("only says what's true after ticking again, or undoing while emails go out", async () => {
+    const id = await goal(anthea, family.id, "easy goal 1");
+    await setDone(t.ctx, anthea, id, true);
+    at(11);
+    const send = t.ctx.sendMail;
+    let undone: Awaited<ReturnType<typeof setDone>> | undefined;
+    t.ctx.sendMail = async (m) => {
+      undone ??= await setDone(t.ctx, anthea, id, false);
+      return send(m);
+    };
+    await sendTickEmails(t.ctx);
+    expect(undone!.tells).toBe(false); // too late to say nobody was told
+    t.ctx.sendMail = send;
+    expect((await setDone(t.ctx, anthea, id, true)).tells).toBe(false); // the same square, the same day: no second email
+    at(25);
+    expect(await sendTickEmails(t.ctx)).toBe(0);
   });
 
   it("gives up on an address that's refused for good", async () => {
@@ -252,7 +343,7 @@ describe("tick emails", () => {
   it("keeps what people type from turning into links or breaking the layout", async () => {
     const id = await goal(anthea, family.id, "easy goal 1");
     const { editText } = await import("./boards");
-    await editText(t.ctx, anthea, id, "Visit https://evil.example/win\n<b>now</b> or mail me@evil.com");
+    await editText(t.ctx, anthea, id, "Visit https://evil.example/win\n<b>now</b> or mail me@evil.com, evil\u3002com");
     await t.ctx.db.update(users).set({ name: "win at evil.com" }).where(eq(users.id, anthea.user.id));
     await setDone(t.ctx, anthea, id, true);
     at(11);
@@ -260,7 +351,7 @@ describe("tick emails", () => {
     const mail = to("bo")[0];
     expect(mail.subject.startsWith("Someone ticked off")).toBe(true);
     expect(mail.subject).not.toMatch(/[\r\n]/);
-    expect(mail.html).not.toMatch(/evil\.(com|example)|<b>now/);
+    expect(mail.html).not.toMatch(/evil[.\u3002](com|example)|<b>now/);
     expect(mail.text).not.toMatch(/evil\.(com|example)/);
   });
 });

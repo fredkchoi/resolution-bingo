@@ -62,7 +62,7 @@ boards, resolutions, login_tokens, sessions, events.
 
 - Each tick is queued in `events`. A message on Vercel's queue, held back ten minutes, wakes `sendTickEmails`, which decides what to send from the database. (Vercel's free cron runs once a day, so it can't do this.)
 - While someone keeps ticking, their news waits and goes out as one email, for at most 20 more minutes.
-- `mail_log` notes each person before their email leaves, so a retry never repeats one. News over a day old isn't sent.
+- `mail_log` notes each person before their email leaves and again once it has, so a retry never repeats one and never misses one. News over a day old isn't sent, and at most 300 go out a day, so sign-in links always fit in Gmail's limit.
 - Only confirmed addresses get them: ones whose owner has opened a link we emailed.
 
 ## Playing in several groups

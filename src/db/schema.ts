@@ -192,6 +192,8 @@ export const mailLog = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
     createdAt: createdAt(),
+    /** Null while the email is on its way, or if sending it was cut short. */
+    sentAt: timestamp("sent_at", { withTimezone: true }),
   },
   (t) => [unique("told_once").on(t.userId, t.key)],
 );

@@ -9,7 +9,7 @@ import { THEME_COLORS } from "@/lib/themes";
 import { sameKey } from "@/lib/words";
 import { currentSeason, getMembership } from "./groups";
 import { fallbackLabel } from "./labels";
-import { anyoneToTell } from "./tickEmails";
+import { alreadyTold, anyoneToTell } from "./tickEmails";
 import { TICK_EMAIL_DELAY } from "./tokens";
 
 const isTheme = (theme: string) => Object.hasOwn(THEME_COLORS, theme);
@@ -230,7 +230,7 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
     all.filter((r) => r.completedAt && r.position !== null).map((r) => r.position as number),
   );
   const twins = await sameElsewhere(ctx, board, ownerId, resolution.text);
-  let stopped = 0;
+  let stopped: { resolutionId: string; tickedAt: Date }[] = [];
   const flipped = await ctx.db.transaction(async (tx) => {
     // Always locked in the same order, so ticks on two boards at once can't block each other.
     const ids = [resolutionId, ...twins.map((t) => t.id)].sort();
@@ -253,8 +253,8 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
         .update(events)
         .set({ emailStatus: "cancelled" })
         .where(and(inArray(events.resolutionId, rows.map((r) => r.id)), eq(events.emailStatus, "pending")))
-        .returning({ id: events.id });
-      stopped = cancelled.length;
+        .returning({ resolutionId: events.resolutionId, tickedAt: events.createdAt });
+      stopped = cancelled.map((c) => ({ resolutionId: c.resolutionId!, tickedAt: c.tickedAt }));
     }
     await tx.insert(events).values(
       rows.map((r) => ({
@@ -262,6 +262,7 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
         resolutionId: r.id,
         type: done ? ("tick" as const) : ("untick" as const),
         actorUserId: viewer.actor.id,
+        createdAt: now,
         ...(done ? { emailStatus: "pending" as const, emailDueAt: new Date(now.getTime() + TICK_EMAIL_DELAY) } : {}),
       })),
     );
@@ -284,8 +285,8 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
       .limit(1);
     full = left.length === 0;
   }
-  const heard = changed && (await anyoneToTell(ctx, flipped.map((f) => f.boardId), ownerId));
-  if (heard && done) {
+  // Every tick, even one nobody would hear about: an earlier one may be waiting to go out with it.
+  if (changed && done) {
     try {
       // A few seconds over, so the undo time has surely passed by then.
       await ctx.wakeForTickEmails(TICK_EMAIL_DELAY + 5000);
@@ -293,7 +294,9 @@ export async function setDone(ctx: Ctx, viewer: Viewer, resolutionId: string, do
       console.error("couldn't schedule the tick emails", err);
     }
   }
-  return { done, newBingos, full, also, tells: heard && (done || stopped > 0) };
+  const ticks = done ? flipped.map((f) => ({ resolutionId: f.id, tickedAt: now })) : stopped;
+  const tells = changed && ticks.length > 0 && !(await alreadyTold(ctx, ticks)) && (await anyoneToTell(ctx, flipped.map((f) => f.boardId), ownerId));
+  return { done, newBingos, full, also, tells };
 }
 
 /** Fix wording. Allowed after lock; position and difficulty never change here. */
