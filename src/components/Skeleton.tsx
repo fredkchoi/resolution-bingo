@@ -29,6 +29,16 @@ export function useKnownGroups(): string[] {
   const raw = useSyncExternalStore(noop, () => Object.keys(remembered()).join(" "), () => "");
   return raw ? raw.split(" ") : [];
 }
+/** Drop groups this person is no longer in, so they don't count toward what's loading. */
+export function keepBoards(groupIds: string[]) {
+  try {
+    const all = remembered();
+    const kept = Object.entries(all).filter(([id]) => groupIds.includes(id));
+    if (kept.length !== Object.keys(all).length) localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(kept)));
+  } catch {
+    // Only the loading screen's shape depends on this.
+  }
+}
 export function forgetBoards() {
   try {
     localStorage.removeItem(STORE);
@@ -117,7 +127,7 @@ export function Skeleton({ groupId }: { groupId?: string }) {
   return shapes.map((shape) => {
     const Body = SHAPES[shape];
     return (
-      <main key={shape} className={`page skeleton${shape === "lines" ? " narrow" : ""}${still ? "" : " fade"}`} data-first={shapes.length > 1 ? shape : undefined} aria-busy="true">
+      <main key={shape} className={`page skeleton${shape === "lines" ? " narrow" : ""}${still ? "" : " fade"}`} data-shape-of={shapes.length > 1 ? shape : undefined} aria-busy="true">
         <span className="sr-only" role="status">Loading…</span>
         <Body />
       </main>

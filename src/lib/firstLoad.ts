@@ -9,6 +9,7 @@ export const FIRST_LOAD = `(function () {
   try {
     var boards = {};
     try { boards = JSON.parse(localStorage.getItem("rb-boards")) || {}; } catch (e) {}
+    if (typeof boards !== "object" || Array.isArray(boards)) boards = {};
     var path = location.pathname, ids = Object.keys(boards);
     var g = path.match(/^\\/g\\/([^/]+)(\\/?)/);
     var mine = path === "/" ? (ids.length === 1 ? ids[0] : null) : g && !g[2] ? g[1] : null;

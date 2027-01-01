@@ -309,8 +309,8 @@ html[data-large="true"] .tile .label { font-size: clamp(10px, 18cqi, 0.8125rem);
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skeleton.fade { animation: fade-in 0.2s 0.12s both; }
 /* Before the app starts: only the shape FIRST_LOAD picked. */
-[data-first] { display: none; }
-[data-shape="grid"] [data-first="grid"], [data-shape="lines"] [data-first="lines"], [data-shape="home"] [data-first="home"], [data-shape="blocks"] [data-first="blocks"] { display: flex; }
+.skeleton[data-shape-of] { display: none; }
+[data-shape="grid"] .skeleton[data-shape-of="grid"], [data-shape="lines"] .skeleton[data-shape-of="lines"], [data-shape="home"] .skeleton[data-shape-of="home"], [data-shape="blocks"] .skeleton[data-shape-of="blocks"] { display: flex; }
 .skeleton i { display: block; border-radius: 0.5rem; background: var(--tile); animation: pulse 1.4s ease-in-out infinite; }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pulse { 50% { opacity: 0.55; } }

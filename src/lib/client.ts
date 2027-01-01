@@ -8,6 +8,9 @@ export class ApiError extends Error {
   }
 }
 
+// Going Back can bring a page back exactly as it was left, even after signing out. Load it again instead.
+if (typeof window !== "undefined") window.addEventListener("pageshow", (e) => e.persisted && window.location.reload());
+
 /** Last answer per path, so moving between pages shows content at once and refreshes behind it. */
 const cache = new Map<string, unknown>();
 /** Goes up on every change we send; an answer requested before a change may already be out of date. */
@@ -29,11 +32,15 @@ export function api<T = unknown>(path: string, init?: { method?: string; body?: 
 async function send<T>(path: string, method: string, body: unknown): Promise<T> {
   if (method !== "GET") dropEarly();
   try {
-    const res = await ((method === "GET" && takeEarly(path)) || fetch(path, {
-      method,
-      headers: body !== undefined ? { "content-type": "application/json" } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    })).catch(() => {
+    const ask = () =>
+      fetch(path, {
+        method,
+        headers: body !== undefined ? { "content-type": "application/json" } : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    // One that was asked for early and didn't get through is simply asked again.
+    const early = method === "GET" ? takeEarly(path)?.catch(ask) : undefined;
+    const res = await (early ?? ask()).catch(() => {
       throw new ApiError(0, "offline", "Couldn't reach the app. Check your connection and try again.");
     });
     const data = await res.json().catch(() => ({}));

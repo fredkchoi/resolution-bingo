@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cached, useApi, type Me } from "@/lib/client";
 import { Landing } from "./Landing";
-import { forgetBoards, Skeleton, useKnownGroups } from "./Skeleton";
+import { forgetBoards, keepBoards, Skeleton, useKnownGroups } from "./Skeleton";
 
 const LAST = "rb-group";
 /** The group last looked at, so Me and Admin lead back to it. */
@@ -140,7 +140,9 @@ export function PageLoading() {
 export function Shell({ children }: { children: (me: Me, reloadMe: () => void) => React.ReactNode }) {
   const { data: me, error, reload } = useApi<Me>("/api/me");
   useEffect(() => {
-    if (me) document.documentElement.dataset.large = String(me.user.largeText);
+    if (!me) return;
+    document.documentElement.dataset.large = String(me.user.largeText);
+    keepBoards(me.groups.map((g) => g.id));
   }, [me]);
   const signedOut = error?.status === 401;
   useEffect(() => {
