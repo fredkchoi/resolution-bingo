@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, fmtDue, useApi, type ApiError, type MyBoard, type OtherBoards } from "@/lib/client";
 import { draftVersion, mergeDrafts, type DraftItem } from "@/lib/draft";
 import { THEME_COLORS } from "@/lib/themes";
+import { sameKey } from "@/lib/words";
 import { AddFromOthers } from "./AddFromOthers";
 import { Toast } from "./Toast";
 
@@ -55,6 +56,8 @@ function combine(id: string, draft: Draft, saved: DraftItem[]): { draft: Draft; 
   heard(id, saved);
   return { draft: { texts: toLines(items, draft.texts), theme: draft.theme }, left };
 }
+/** By board: lines that didn't fit, until they're added back or left out. Leaving the screen doesn't lose them. */
+const leftovers = new Map<string, DraftItem[]>();
 const COMBINED = "Updated with changes from your other device.";
 /** Unsaved typing to start from, if there is any. */
 function restore({ board, resolutions }: MyBoard): { draft: Draft; left?: DraftItem[] } | undefined {
@@ -93,7 +96,11 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
   const [err, setErr] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; id: number } | null>(restored?.left ? { text: COMBINED, id: 0 } : null);
   const say = (text: string) => setToast((t) => ({ text, id: (t?.id ?? 0) + 1 }));
-  const [left, setLeft] = useState<DraftItem[]>(restored?.left ?? []);
+  const [left, setLeft] = useState<DraftItem[]>([...(leftovers.get(id) ?? []), ...(restored?.left ?? [])]);
+  useEffect(() => {
+    if (left.length) leftovers.set(id, left);
+    else leftovers.delete(id);
+  }, [id, left]);
   const [confirming, setConfirming] = useState(false);
   const [locking, setLocking] = useState(false);
   const dirty = useRef(Boolean(restored));
@@ -141,7 +148,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
             dirty.current = true;
             setTexts(both.draft.texts);
             say(COMBINED);
-            if (both.left.length) setLeft((l) => [...l, ...both.left]);
+            if (both.left.length) setLeft((l) => [...l, ...both.left.filter((i) => !l.some((x) => x.difficulty === i.difficulty && sameKey(x.text) === sameKey(i.text)))]);
             setSaved("unsaved");
             return "changed";
           }
@@ -209,6 +216,17 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
     closeAdding();
   };
 
+  /** One that didn't fit, now that there's an empty line for it. */
+  const putBack = (item: DraftItem) => {
+    touch();
+    setTexts((t) => {
+      const at = t[item.difficulty].findIndex((v) => !v.trim());
+      return at === -1 ? t : { ...t, [item.difficulty]: t[item.difficulty].map((v, n) => (n === at ? item.text : v)) };
+    });
+    setTab(item.difficulty);
+    setLeft((l) => l.filter((i) => i !== item));
+  };
+
   const count = (d: Diff) => texts[d].filter((t) => t.trim()).length;
   const total = DIFFS.reduce((n, d) => n + count(d), 0);
   const { deadlineOverride } = initial.board;
@@ -251,11 +269,18 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
         </button>
       )}
       {left.length > 0 && (
-        <div className="card stack" style={{ gap: "0.5rem", overflowWrap: "anywhere" }} role="alert">
-          <strong>These didn&rsquo;t fit</strong>
-          <span className="muted">You wrote them here while your other device filled the last empty lines. Swap them in if you want to keep them.</span>
-          <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>{left.map((i, n) => <li key={n}>{i.text} <span className="muted">({i.difficulty})</span></li>)}</ul>
-          <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => setLeft([])}>Got it</button>
+        <div className="card stack" style={{ gap: "0.5rem" }} role="group" aria-labelledby="left-title">
+          <strong id="left-title" role="status">{left.length === 1 ? "This one didn\u2019t fit" : "These didn\u2019t fit"}</strong>
+          <span className="muted">Your other device filled the last empty lines. Clear a line below to make room, then add {left.length === 1 ? "it" : "them"} back.</span>
+          <ul className="links">
+            {left.map((i) => (
+              <li key={`${i.difficulty} ${i.text}`}>
+                <span><strong>{i.text}</strong><small>{cap(i.difficulty)}{count(i.difficulty) === 8 && " \u00b7 no empty lines yet"}</small></span>
+                <button className="btn" disabled={count(i.difficulty) === 8} aria-label={`Add ${i.text}`} onClick={() => putBack(i)}>Add</button>
+              </li>
+            ))}
+          </ul>
+          <button className="btn text" style={{ alignSelf: "flex-start", paddingLeft: 0 }} onClick={() => setLeft([])}>Leave {left.length === 1 ? "it" : "them"} out</button>
         </div>
       )}
       <div className="tabs" role="group" aria-label="Difficulty">
