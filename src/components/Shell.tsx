@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cached, useApi, type Me } from "@/lib/client";
 import { Landing } from "./Landing";
@@ -122,12 +122,16 @@ export function PageLoading() {
   const me = cached<Me>("/api/me");
   const path = usePathname();
   const known = useKnownGroups();
-  // The front page is also the landing page, so a first-time visitor isn't shown a loading screen there.
+  const router = useRouter();
+  // In one group, the front page goes straight on to its board.
   const only = path === "/" && known.length === 1 ? known[0] : undefined;
+  useEffect(() => {
+    if (only) router.prefetch(`/g/${only}`);
+  }, [only, router]);
   return (
     <>
       <TopBar me={me} />
-      {me || path !== "/" || known.length ? <Skeleton groupId={only} /> : null}
+      <Skeleton groupId={only} />
     </>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { dropEarly, takeEarly } from "./firstLoad";
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -26,12 +27,13 @@ export function api<T = unknown>(path: string, init?: { method?: string; body?: 
 }
 
 async function send<T>(path: string, method: string, body: unknown): Promise<T> {
+  if (method !== "GET") dropEarly();
   try {
-    const res = await fetch(path, {
+    const res = await ((method === "GET" && takeEarly(path)) || fetch(path, {
       method,
       headers: body !== undefined ? { "content-type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
-    }).catch(() => {
+    })).catch(() => {
       throw new ApiError(0, "offline", "Couldn't reach the app. Check your connection and try again.");
     });
     const data = await res.json().catch(() => ({}));
