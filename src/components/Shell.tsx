@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cached, useApi, type Me } from "@/lib/client";
 import { Landing } from "./Landing";
-import { forgetBoards, Skeleton, useKnownGroups } from "./Skeleton";
+import { forgetBoards, keepBoards, Skeleton, useKnownGroups } from "./Skeleton";
 
 const LAST = "rb-group";
 /** The group last looked at, so Me and Admin lead back to it. */
@@ -122,12 +122,16 @@ export function PageLoading() {
   const me = cached<Me>("/api/me");
   const path = usePathname();
   const known = useKnownGroups();
-  // The front page is also the landing page, so a first-time visitor isn't shown a loading screen there.
+  const router = useRouter();
+  // In one group, the front page goes straight on to its board.
   const only = path === "/" && known.length === 1 ? known[0] : undefined;
+  useEffect(() => {
+    if (only) router.prefetch(`/g/${only}`);
+  }, [only, router]);
   return (
     <>
       <TopBar me={me} />
-      {me || path !== "/" || known.length ? <Skeleton groupId={only} /> : null}
+      <Skeleton groupId={only} />
     </>
   );
 }
@@ -136,7 +140,9 @@ export function PageLoading() {
 export function Shell({ children }: { children: (me: Me, reloadMe: () => void) => React.ReactNode }) {
   const { data: me, error, reload } = useApi<Me>("/api/me");
   useEffect(() => {
-    if (me) document.documentElement.dataset.large = String(me.user.largeText);
+    if (!me) return;
+    document.documentElement.dataset.large = String(me.user.largeText);
+    keepBoards(me.groups.map((g) => g.id));
   }, [me]);
   const signedOut = error?.status === 401;
   useEffect(() => {

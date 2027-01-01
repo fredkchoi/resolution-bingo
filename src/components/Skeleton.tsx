@@ -1,6 +1,6 @@
 "use client";
 import { usePathname } from "next/navigation";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 type BoardStatus = "draft" | "locked";
 const STORE = "rb-boards";
@@ -28,6 +28,16 @@ export function rememberBoard(groupId: string, status: BoardStatus) {
 export function useKnownGroups(): string[] {
   const raw = useSyncExternalStore(noop, () => Object.keys(remembered()).join(" "), () => "");
   return raw ? raw.split(" ") : [];
+}
+/** Drop groups this person is no longer in, so they don't count toward what's loading. */
+export function keepBoards(groupIds: string[]) {
+  try {
+    const all = remembered();
+    const kept = Object.entries(all).filter(([id]) => groupIds.includes(id));
+    if (kept.length !== Object.keys(all).length) localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(kept)));
+  } catch {
+    // Only the loading screen's shape depends on this.
+  }
 }
 export function forgetBoards() {
   try {
@@ -85,17 +95,42 @@ const Blocks = () => (
   </>
 );
 
+const SHAPES = { grid: Grid, lines: Lines, group: () => <Cards h="8.5rem" />, home: () => <Cards h="14rem" home />, blocks: Blocks };
+type Shape = keyof typeof SHAPES;
+/** Until the app starts there's no telling which of these is coming, so the page holds all four and FIRST_LOAD picks. */
+const FIRST: Shape[] = ["grid", "lines", "home", "blocks"];
+
+/** One placeholder often takes over from another. Only the first of a run fades in; the rest would blink. */
+let started = false;
+let showing = 0;
+let gone = 0;
+
 /** Grey placeholder in the shape of the page that's loading. `groupId` when it's about to be that group's board. */
 export function Skeleton({ groupId }: { groupId?: string }) {
   const path = usePathname();
   const mine = groupId ?? path.match(/^\/g\/([^/]+)$/)?.[1];
-  // The server can't know, so the first paint of a fresh load is the plain one.
+  const many = useKnownGroups().length > 1;
   const status = useSyncExternalStore(noop, () => (mine ? asStatus(remembered()[mine]) : null), () => null);
-  const kind = mine ? (status === "locked" ? "grid" : status === "draft" ? "lines" : "blocks") : /^\/g\/[^/]+\/m\//.test(path) ? "grid" : /^\/g\//.test(path) ? "group" : path === "/" ? "home" : "blocks";
-  return (
-    <main className={`page skeleton${kind === "lines" ? " narrow" : ""}`} aria-busy="true">
-      <span className="sr-only" role="status">Loading…</span>
-      {kind === "grid" ? <Grid /> : kind === "lines" ? <Lines /> : kind === "group" ? <Cards h="8.5rem" /> : kind === "home" ? <Cards h="14rem" home /> : <Blocks />}
-    </main>
-  );
+  const first = useSyncExternalStore(noop, () => false, () => true);
+  const fixed: Shape | null = /^\/g\/[^/]+\/m\//.test(path) ? "grid" : /^\/g\/[^/]+\/./.test(path) ? "group" : path === "/" || mine ? null : "blocks";
+  const now: Shape = fixed ?? (mine ? (status === "locked" ? "grid" : status === "draft" ? "lines" : "blocks") : many ? "home" : "blocks");
+  const [still] = useState(() => !started || showing > 0 || Date.now() - gone < 300);
+  useLayoutEffect(() => {
+    started = true;
+    showing++;
+    return () => {
+      showing--;
+      gone = Date.now();
+    };
+  }, []);
+  const shapes = first && !fixed ? FIRST : [now];
+  return shapes.map((shape) => {
+    const Body = SHAPES[shape];
+    return (
+      <main key={shape} className={`page skeleton${shape === "lines" ? " narrow" : ""}${still ? "" : " fade"}`} data-shape-of={shapes.length > 1 ? shape : undefined} aria-busy="true">
+        <span className="sr-only" role="status">Loading…</span>
+        <Body />
+      </main>
+    );
+  });
 }

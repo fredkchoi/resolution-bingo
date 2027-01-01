@@ -7,6 +7,7 @@ import "@fontsource/libre-franklin/500.css";
 import "@fontsource/libre-franklin/600.css";
 import "@fontsource/libre-franklin/700.css";
 import "./globals.css";
+import { FIRST_LOAD } from "@/lib/firstLoad";
 
 export const metadata: Metadata = {
   title: "Resolution Bingo",
@@ -16,8 +17,12 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    // The script below marks <html> before the app starts, which React would otherwise report as a mismatch.
+    <html lang="en" suppressHydrationWarning>
+      <body>
+        {children}
+        <script dangerouslySetInnerHTML={{ __html: FIRST_LOAD }} />
+      </body>
     </html>
   );
 }

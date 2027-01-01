@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Icon } from "@/components/Icon";
 import { NEW_HERE, SignInBox } from "@/components/SignInBox";
@@ -28,13 +27,13 @@ function CardArt() {
 }
 
 export default function Page() {
-  const router = useRouter();
   const bad = useQueryParam("error") !== null;
   // Someone who's already signed in, say from an old email link, goes straight on.
   const { data: me } = useApi<Me>("/api/me");
   useEffect(() => {
-    if (me) router.replace("/");
-  }, [me, router]);
+    // A full load: the front page this tab already has is the signed-out one.
+    if (me) window.location.replace("/");
+  }, [me]);
   return (
     <>
       <header className="topbar"><Link href="/" className="wordmark">Resolution Bingo</Link></header>
