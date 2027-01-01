@@ -8,7 +8,7 @@ import {
   seasons,
   users,
 } from "@/db/schema";
-import { emailWayIn, holdUnconfirmed, sendRunGroupEmail, sendWelcomeEmail, startSession, type User, type Viewer } from "./auth";
+import { emailWayIn, holdUnconfirmed, noteAsked, sendRunGroupEmail, sendWelcomeEmail, startSession, type User, type Viewer } from "./auth";
 import { AppError, hasPgCode, normalizeEmail, type Ctx } from "./context";
 import { GROUP_LINK_TTL, hashToken, newToken } from "./tokens";
 
@@ -236,7 +236,7 @@ const JOINS_PER_HOUR = 30;
 
 /** Join through the group's invite link, as whoever is signed in or as the person who filled in the form; see letIn. */
 export async function joinGroup(ctx: Ctx, input: { inviteCode: string; person: Person | Viewer }) {
-  const { group, who } = await ctx.db.transaction(async (tx) => {
+  const { group, who, removed } = await ctx.db.transaction(async (tx) => {
     const t = { ...ctx, db: tx as unknown as Ctx["db"] };
     // Locked, so people joining at the same moment are counted one by one.
     const [group] = await tx.select().from(groups).where(eq(groups.inviteCode, input.inviteCode)).for("update");
@@ -251,16 +251,18 @@ export async function joinGroup(ctx: Ctx, input: { inviteCode: string; person: P
       .select()
       .from(memberships)
       .where(and(eq(memberships.groupId, group.id), eq(memberships.userId, who.user.id)));
-    // Someone the admin removed can't let themselves back in with the old link.
-    if (existing?.removedAt) {
-      throw new AppError(403, "removed", "You were removed from this group. Ask the group admin to add you back.");
-    }
+    if (existing?.removedAt) return { group, who, removed: true };
     await tx
       .insert(memberships)
       .values({ groupId: group.id, userId: who.user.id, createdAt: ctx.now() })
       .onConflictDoNothing();
-    return { group, who };
+    return { group, who, removed: false };
   });
+  // Someone the admin removed can't let themselves back in with the old link.
+  if (removed) {
+    if (!("user" in input.person)) await noteAsked(ctx, who.user);
+    throw new AppError(403, "removed", "You were removed from this group. Ask the group admin to add you back.");
+  }
   if ("user" in input.person) return { group, user: who.user, session: null, email: null };
   return { group, user: who.user, ...(await letIn(ctx, who, group.name, `/g/${group.id}`)) };
 }

@@ -33,7 +33,7 @@ export function OnHold({ problem, user }: { problem: string; user?: string }) {
         <p className="address-text" role="alert">{problem} Was that you?</p>
         <div className="card stack">
           <strong>Yes, that&rsquo;s my address</strong>
-          <span className="muted">Open the link in that email on this device too. Or answer &ldquo;Yes, that was me&rdquo; where you opened it, then try again here.</span>
+          <span className="muted">Open the link in that email on this device too. Or, if you&rsquo;re asked where you opened it, answer &ldquo;Yes, that was me&rdquo; and try again here.</span>
           <button className="btn primary" onClick={() => window.location.reload()}>Try again</button>
         </div>
         <div className="card stack">

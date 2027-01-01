@@ -192,11 +192,17 @@ describe("someone who got in first with another person's address", () => {
     await join("Mom");
     const mom = await open("mom@example.com");
     expect((await otherBrowser(t.ctx, mom.user))?.askedAt).toEqual(new Date(START + 60 * 60_000));
+    // Nor when she's told she was removed, because the stranger was.
+    const { membershipId } = (await getGroupView(t.ctx, fred, groupId)).members.find((m) => m.name === "Mom")!;
+    await removeMember(t.ctx, fred, groupId, membershipId);
+    at(90);
+    await expect(join("Mom")).rejects.toThrow("removed");
+    expect((await otherBrowser(t.ctx, (await open("mom@example.com")).user))?.askedAt).toEqual(new Date(START + 90 * 60_000));
     // Nobody is waiting for an answer any more, so nothing is noted.
     await answerOtherBrowser(t.ctx, mom, false);
     at(120);
     await requestSignIn(t.ctx, "mom@example.com");
-    expect((await open("mom@example.com")).user.askedToGetInAt).toEqual(new Date(START + 60 * 60_000));
+    expect((await open("mom@example.com")).user.askedToGetInAt).toEqual(new Date(START + 90 * 60_000));
   });
 
   it("isn't trusted with more until the address is confirmed", async () => {
