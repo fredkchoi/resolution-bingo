@@ -1,5 +1,5 @@
-import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm";
-import { boards, events, groups, loginTokens, mailLog, memberships, resolutions, seasons, users } from "@/db/schema";
+import { and, asc, count, countDistinct, eq, gt, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { boards, events, groups, mailLog, memberships, resolutions, seasons, users } from "@/db/schema";
 import { completedLines } from "@/lib/lines";
 import { themeColor } from "@/lib/themes";
 import { sameKey } from "@/lib/words";
@@ -14,7 +14,7 @@ const MAX_WAIT = 20 * 60 * 1000;
 const TOO_OLD = DAY;
 /** A note in `mail_log` whose email hasn't gone out by now belongs to a run that was cut short. */
 const CUT_SHORT = 5 * 60 * 1000;
-/** News emails in any 24 hours, counted by the link each one carries. Gmail stops at about 500, and sign-in links need some of those. */
+/** News emails in any 24 hours. Gmail stops at about 500, and sign-in links need some of those. */
 const DAILY_LIMIT = 300;
 
 /** One square is news once a day at most, however often it's ticked and taken back. */
@@ -107,7 +107,8 @@ export async function sendTickEmails(ctx: Ctx): Promise<number> {
     .update(events)
     .set({ emailStatus: "none" })
     .where(and(eq(events.emailStatus, "pending"), lt(events.emailDueAt, new Date(now - TOO_OLD))));
-  const [{ today }] = await ctx.db.select({ today: count() }).from(loginTokens).where(and(eq(loginTokens.kind, "notice"), gt(loginTokens.createdAt, new Date(now - DAY))));
+  // One email about many squares has many notes, all marked as sent at the same instant.
+  const [{ today }] = await ctx.db.select({ today: countDistinct(sql`(${mailLog.userId}, ${mailLog.sentAt})`) }).from(mailLog).where(gt(mailLog.sentAt, new Date(now - DAY)));
   const tally: Tally = { sent: 0, failed: 0, busy: false, left: DAILY_LIMIT - today };
 
   for (const [ownerId, ticks] of Map.groupBy(await queued(ctx), (q) => q.owner.id)) {

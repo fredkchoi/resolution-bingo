@@ -155,11 +155,13 @@ export function Shell({ children }: { children: (me: Me, reloadMe: () => void) =
   useEffect(() => {
     if (confirmed) forgetCopies(confirmed);
   }, [confirmed]);
-  const signedOut = error?.status === 401;
+  const onHold = error?.code === "on_hold";
+  const signedOut = error?.status === 401 && !onHold;
   useEffect(() => {
-    if (signedOut) forgetBoards();
-  }, [signedOut]);
-  if (error?.code === "on_hold") return <OnHold problem={error.message} />;
+    if (signedOut || onHold) forgetBoards();
+    if (signedOut) forgetCopies();
+  }, [signedOut, onHold]);
+  if (onHold) return <OnHold problem={error.message} user={error.about} />;
   if (signedOut) return <Landing />;
   if (error && !me) return <><TopBar me={null} /><main className="page narrow"><p className="error">{error.message}</p></main></>;
   if (!me) return <PageLoading />;

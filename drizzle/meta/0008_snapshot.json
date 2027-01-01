@@ -1,5 +1,5 @@
 {
-  "id": "f5bc32bf-c030-432e-a900-60aaa8248b04",
+  "id": "3b0e27e7-6fe6-47b8-9558-727d02ec9621",
   "prevId": "3597d3d8-fc52-49d2-85e4-cd0c2f8932d2",
   "version": "7",
   "dialect": "postgresql",
@@ -817,6 +817,12 @@
         },
         "held_at": {
           "name": "held_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refused_at": {
+          "name": "refused_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

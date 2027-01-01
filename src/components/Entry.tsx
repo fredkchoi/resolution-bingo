@@ -54,17 +54,16 @@ export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me:
     store.say(`Added ${items.length}. Change anything you like before you lock.`);
     closeAdding();
   };
-  const { id: userId, emailConfirmed } = me.user;
   useEffect(() => {
-    if (!emailConfirmed) keepCopy(initial.board.id, userId, toItems(texts));
-  }, [emailConfirmed, initial.board.id, userId, texts]);
+    if (!me.user.emailConfirmed) keepCopy(initial.board.id, me.user, toItems(texts));
+  }, [initial.board.id, me.user, texts]);
   /** Written here under a mistyped address, before they had to join again. */
-  const [before, setBefore] = useState(() => writtenBefore(userId));
+  const [before, setBefore] = useState(() => writtenBefore(me.user));
   const here = new Set(DIFFS.flatMap((d) => texts[d]).map(sameKey));
   const missing = before.filter((i, n) => !here.has(sameKey(i.text)) && before.findIndex((o) => sameKey(o.text) === sameKey(i.text)) === n);
   const fits = DIFFS.flatMap((d) => missing.filter((i) => i.difficulty === d).slice(0, texts[d].filter((t) => !t.trim()).length));
   const leaveOut = () => {
-    forgetWrittenBefore(userId);
+    forgetWrittenBefore(me.user);
     setBefore([]);
   };
   const bringBack = () => {
@@ -104,7 +103,7 @@ export function Entry({ groupId, me, initial, onLocked }: { groupId: string; me:
       // Names the save on screen, in case another device gets in at this very moment.
       await api(`/api/groups/${groupId}/board/lock`, { method: "POST", body: { seq: store.seq } });
       store.close();
-      forgetWrittenBefore(userId);
+      forgetWrittenBefore(me.user);
       onLocked();
     } catch (e) {
       const { code, message } = e as { code?: string; message: string };

@@ -2,6 +2,7 @@
 import { api, type MyBoard } from "./client";
 import type { DraftItem } from "./draft";
 import { DraftStore, type DraftDeps, type Loaded } from "./draftStore";
+import { sameName } from "./words";
 
 const KEY = "rb-draft:";
 const storage: DraftDeps["storage"] = {
@@ -54,27 +55,41 @@ export function openDraft(loaded: MyBoard, url: string): DraftStore {
 
 /**
  * What someone wrote before they opened their emailed link. If they mistyped their address, whoever has it
- * can end up with the account, and this is how their words come along when they join again.
+ * can end up with the account, and this is how their words come along when they join again. Cards are
+ * private while they're being written, and a browser can be shared, so it's only ever offered to an
+ * unconfirmed account with the same name. The first one it's offered to (`heir`) keeps it.
  */
-type Copy = { user: string; at: number; items: DraftItem[] };
+type Copy = { user: string; name: string; at: number; items: DraftItem[]; heir?: string };
+type Person = { id: string; name: string; emailConfirmed: boolean };
 const KEEP_COPY = 30 * 24 * 60 * 60 * 1000;
 const copies = (): [string, Copy][] => {
   try {
     return Object.keys(localStorage)
       .filter((k) => k.startsWith(`${KEY}copy:`))
       .map((k): [string, Copy] => [k.slice(KEY.length), storage.read(k.slice(KEY.length)) as Copy])
-      .filter(([, c]) => Array.isArray(c?.items) && c.at > Date.now() - KEEP_COPY);
+      .filter(([, c]) => Array.isArray(c?.items) && typeof c.name === "string" && c.at > Date.now() - KEEP_COPY)
+      .sort(([, a], [, b]) => b.at - a.at);
   } catch {
     return [];
   }
 };
-export const keepCopy = (boardId: string, user: string, items: DraftItem[]) => storage.write(`copy:${boardId}`, items.length ? { user, at: Date.now(), items } : null);
-/** Written in this browser by anyone but this person, newest first. Without a person: by anyone. */
-export const writtenBefore = (user?: string) => copies().map(([, c]) => c).filter((c) => c.user !== user).sort((a, b) => b.at - a.at).flatMap((c) => c.items);
-/** They've confirmed their address, so the account is safely theirs. */
-export const forgetCopies = (user: string) => copies().forEach(([key, c]) => c.user === user && storage.write(key, null));
-/** The ones from an earlier account have been put back, or aren't wanted. */
-export const forgetWrittenBefore = (user: string) => copies().forEach(([key, c]) => c.user !== user && storage.write(key, null));
+export const keepCopy = (boardId: string, { id, name }: Person, items: DraftItem[]) => storage.write(`copy:${boardId}`, items.length ? { user: id, name, at: Date.now(), items } : null);
+
+/** What this account's browser kept of it, for when it's on hold. */
+export function writtenAs(user: string | undefined): { name: string; items: DraftItem[] } | null {
+  const own = copies().map(([, c]) => c).filter((c) => c.user === user);
+  return own.length ? { name: own[0].name, items: own.flatMap((c) => c.items) } : null;
+}
+/** What this person wrote here under an earlier account, newest first. */
+export function writtenBefore(me: Person): DraftItem[] {
+  const theirs = copies().filter(([, c]) => c.user !== me.id && (c.heir ? c.heir === me.id : !me.emailConfirmed && sameName(c.name, me.name)));
+  for (const [key, c] of theirs) if (!c.heir) storage.write(key, { ...c, heir: me.id });
+  return theirs.flatMap(([, c]) => c.items);
+}
+/** It has been put back, or isn't wanted. */
+export const forgetWrittenBefore = (me: Person) => copies().forEach(([key, c]) => c.heir === me.id && storage.write(key, null));
+/** This account is safely theirs now. Without one: nobody is signed in here any more, so keep nothing. */
+export const forgetCopies = (user?: string) => copies().forEach(([key, c]) => (!user || c.user === user) && storage.write(key, null));
 
 /** The invite someone joined with, in case they have to join again. */
 export const keepInvite = (path: string) => storage.write("invite", path);

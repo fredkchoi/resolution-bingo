@@ -95,6 +95,7 @@ describe("joining from an invite", () => {
     const crowd = await Promise.allSettled(Array.from({ length: 45 }, (_, n) => join(`P${n}`)));
     expect(crowd.filter((r) => r.status === "fulfilled")).toHaveLength(30);
     await expect(join("One more")).rejects.toThrow("try again in an hour");
+    expect((await join("Anthea")).email).toBe("sent"); // she's already in
     at(241);
     expect((await join("One more", "more@example.com")).session).toBeTruthy();
   });
@@ -139,6 +140,10 @@ describe("someone who got in first with another person's address", () => {
     expect(await otherBrowser(t.ctx, mom.user)).toEqual({ since: new Date(START), askedAt: new Date(START + 5 * 60_000) });
     await answerOtherBrowser(t.ctx, mom, false);
     expect(await viewer(stranger)).toBeNull();
+    // That browser can still say why, but a later yes doesn't let it in.
+    expect(await onHold(t.ctx, stranger)).toMatchObject({ email: "mom@example.com" });
+    await answerOtherBrowser(t.ctx, mom, true);
+    expect(await viewer(stranger)).toBeNull();
     expect(await otherBrowser(t.ctx, mom.user)).toBeNull();
     // Opening the link again later holds nobody.
     const again = await open("mom@example.com");
@@ -152,7 +157,7 @@ describe("someone who got in first with another person's address", () => {
     expect(await onHold(t.ctx, first)).toBeNull();
     const ying = await open("ying@example.com");
     expect(await viewer(first)).toBeNull();
-    expect(await onHold(t.ctx, first)).toBe("ying@example.com");
+    expect(await onHold(t.ctx, first)).toEqual({ userId: ying.user.id, email: "ying@example.com" });
     // She never had to ask to be let in, so she's asked the plain question.
     expect(await otherBrowser(t.ctx, ying.user)).toEqual({ since: new Date(START), askedAt: null });
     await answerOtherBrowser(t.ctx, ying, true);
@@ -177,10 +182,21 @@ describe("someone who got in first with another person's address", () => {
     expect((await join("Mom")).email).toBe("wait");
     const mom = await open("mom@example.com");
     expect((await otherBrowser(t.ctx, mom.user))?.askedAt).toEqual(new Date(START + 5 * 60_000));
-    // What's asked later, with the address confirmed, doesn't count.
+  });
+
+  it("can't get the plain question once the real person has asked, in whatever order", async () => {
+    await join("Mom");
+    // The stranger's welcome email is opened first, by her or by a mail scanner. She types her address only later.
+    await open("mom@example.com");
+    at(60);
+    await join("Mom");
+    const mom = await open("mom@example.com");
+    expect((await otherBrowser(t.ctx, mom.user))?.askedAt).toEqual(new Date(START + 60 * 60_000));
+    // Nobody is waiting for an answer any more, so nothing is noted.
+    await answerOtherBrowser(t.ctx, mom, false);
     at(120);
     await requestSignIn(t.ctx, "mom@example.com");
-    expect((await otherBrowser(t.ctx, (await open("mom@example.com")).user))?.askedAt).toEqual(new Date(START + 5 * 60_000));
+    expect((await open("mom@example.com")).user.askedToGetInAt).toEqual(new Date(START + 60 * 60_000));
   });
 
   it("isn't trusted with more until the address is confirmed", async () => {

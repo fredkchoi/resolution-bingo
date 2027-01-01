@@ -114,8 +114,8 @@ export async function setSession(req: Request, session: string) {
 export async function requireViewer(ctx: Ctx): Promise<Viewer> {
   const viewer = await maybeViewer(ctx);
   if (viewer) return viewer;
-  const email = await onHold(ctx, (await cookies()).get(SESSION_COOKIE)?.value);
-  if (email) throw new AppError(401, "on_hold", `The link we sent to ${email} was opened in another browser.`);
+  const hold = await onHold(ctx, (await cookies()).get(SESSION_COOKIE)?.value);
+  if (hold) throw new AppError(401, "on_hold", `The link we sent to ${hold.email} was opened in another browser.`, { userId: hold.userId });
   throw new AppError(401, "signed_out", "Please sign in.");
 }
 
@@ -146,7 +146,7 @@ export function api<A extends unknown[]>(fn: (ctx: Ctx, ...args: A) => Promise<u
       return Response.json(result ?? { ok: true });
     } catch (err) {
       if (err instanceof AppError) {
-        return Response.json({ error: err.code, message: err.message }, { status: err.status });
+        return Response.json({ ...err.details, error: err.code, message: err.message }, { status: err.status });
       }
       // Malformed JSON body, or an id in the URL that is not a UUID.
       if (err instanceof SyntaxError) {

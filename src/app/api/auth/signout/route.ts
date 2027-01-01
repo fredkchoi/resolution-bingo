@@ -8,8 +8,9 @@ export const POST = api(async (ctx, req: Request) => {
     .object({ everywhere: z.boolean().default(false) })
     .parse(await req.json().catch(() => ({})));
   const jar = await cookies();
-  const viewer = await requireViewer(ctx);
-  if (everywhere) await signOutEverywhere(ctx, viewer.actor.id);
-  else await signOut(ctx, jar.get(SESSION_COOKIE)!.value);
+  const session = jar.get(SESSION_COOKIE)?.value;
+  if (everywhere) await signOutEverywhere(ctx, (await requireViewer(ctx)).actor.id);
+  // Works for a browser that's on hold too.
+  else if (session) await signOut(ctx, session);
   jar.delete(SESSION_COOKIE);
 });

@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { Landing } from "@/components/Landing";
 import { forgetBoards } from "@/components/Skeleton";
 import { useApi, type Me } from "@/lib/client";
+import { forgetCopies } from "@/lib/drafts";
 
 /**
  * The front page for a browser that isn't signed in (see `rewrites` in next.config). It's a page of
@@ -14,7 +15,10 @@ export default function Page() {
   useEffect(() => {
     // Signed in from another tab since this one opened. A full load picks the right front page.
     if (me) window.location.replace("/");
-    if (signedOut) forgetBoards();
+    if (signedOut) {
+      forgetBoards();
+      forgetCopies();
+    }
   }, [me, signedOut]);
   return <Landing />;
 }
