@@ -1,58 +1,54 @@
 "use client";
-import Link from "next/link";
 import { useState } from "react";
 import { BusyButton } from "@/components/BusyButton";
 import { DateInput } from "@/components/DateInput";
-import { api, endOfDay, useQueryParam } from "@/lib/client";
+import { BadLink, CheckInbox, InviteLoading, InvitePage, PersonFields, SignedInAs, type You } from "@/components/Invite";
+import { api, endOfDay, useApi, useQueryParam } from "@/lib/client";
 
-/** Opened from a one-time link made by the site admin. */
-export default function Page() {
-  const token = useQueryParam("token") ?? "";
+/** Opened from a one-time link made by the site admin. New people are signed in as they create the group. */
+function NewGroup({ token }: { token: string }) {
+  const preview = useApi<{ you: You | null }>(`/api/groups?token=${encodeURIComponent(token)}`);
   const thisYear = new Date().getFullYear();
   const [f, setF] = useState({ groupName: "", name: "", email: "", year: new Date().getMonth() >= 9 ? thisYear + 1 : thisYear, deadline: "" });
-  const [result, setResult] = useState<{ emailSent: boolean } | null>(null);
+  const [asked, setAsked] = useState<{ sent: boolean } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof f) => (v: string) => setF((now) => ({ ...now, [k]: v }));
+  const you = preview.data?.you;
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     try {
-      setResult(await api("/api/groups", { body: { token, groupName: f.groupName, name: f.name, email: f.email, year: Number(f.year), deadline: endOfDay(f.deadline) } }));
+      const r = await api<{ groupId: string; signedIn: boolean; emailSent: boolean }>("/api/groups", {
+        body: { token, groupName: f.groupName, person: you ? undefined : { name: f.name, email: f.email }, year: Number(f.year), deadline: endOfDay(f.deadline) },
+      });
+      // To the group page, where the invite link is: that's the next thing they'll want.
+      if (r.signedIn) return window.location.replace(`/g/${r.groupId}/group`);
+      setAsked({ sent: r.emailSent });
     } catch (e) {
       setErr((e as Error).message);
     }
     setBusy(false);
   }
+  if (preview.error) return <BadLink message={preview.error.message} />;
+  if (!preview.data) return <InviteLoading />;
+  if (asked) return <CheckInbox email={f.email} sent={asked.sent} what={f.groupName} />;
   return (
-    <>
-      <header className="topbar"><Link href="/" className="wordmark">Resolution Bingo</Link></header>
-      <main className="page narrow" style={{ paddingTop: "2rem" }}>
-        {result ? (
-          <>
-            <h1>Group created</h1>
-            <p className="note" role="status">
-              {result.emailSent
-                ? `We've emailed a sign-in link to ${f.email}. Once you're in, the Group page has the invite link to share.`
-                : "The group exists, but the sign-in email didn't send. Ask for a new one on the sign-in page."}
-            </p>
-            <Link className="btn" href="/">Home</Link>
-          </>
-        ) : (
-          <form className="stack" onSubmit={submit}>
-            <h1>Start a group</h1>
-            <p className="muted">You&rsquo;ll be the group admin: you share the invite link and can set a date for resolutions to be written by.</p>
-            {err && <p className="error" role="alert">{err}</p>}
-            <label className="field">Group name<input required maxLength={80} placeholder="The Smiths, Book club" value={f.groupName} onChange={set("groupName")} /></label>
-            <label className="field">Your name<input required maxLength={80} value={f.name} onChange={set("name")} /></label>
-            <label className="field">Email<input type="email" required value={f.email} onChange={set("email")} /></label>
-            <label className="field">Year<input type="number" required min={2026} max={2100} value={f.year} onChange={set("year")} /></label>
-            <label className="field">Resolutions due by (optional)<DateInput value={f.deadline} onChange={set("deadline")} /></label>
-            <BusyButton busy={busy} busyLabel="Creating your group…" disabled={!token}>Create group</BusyButton>
-          </form>
-        )}
-      </main>
-    </>
+    <form className="stack" onSubmit={submit}>
+      <h1>Start a group</h1>
+      <p className="muted">You&rsquo;ll be the group admin: you share the invite link and can set a date for resolutions to be written by.</p>
+      {err && <p className="error" role="alert">{err}</p>}
+      <label className="field">Group name<input required maxLength={80} placeholder="The Smiths, Book club" value={f.groupName} onChange={(e) => set("groupName")(e.target.value)} /></label>
+      {you ? <SignedInAs you={you} onSignedOut={preview.reload} /> : <PersonFields name={f.name} email={f.email} onName={set("name")} onEmail={set("email")} />}
+      <label className="field">Year<input type="number" required min={2026} max={2100} value={f.year} onChange={(e) => set("year")(e.target.value)} /></label>
+      <label className="field">Resolutions due by (optional)<DateInput value={f.deadline} onChange={(e) => set("deadline")(e.target.value)} /></label>
+      <BusyButton busy={busy} busyLabel="Creating your group…">Create group</BusyButton>
+    </form>
   );
+}
+
+export default function Page() {
+  const token = useQueryParam("token");
+  return <InvitePage>{token === null ? <BadLink message="Part of the address is missing. Try opening the link again from the message it came in." /> : token === undefined ? <InviteLoading /> : <NewGroup token={token} />}</InvitePage>;
 }

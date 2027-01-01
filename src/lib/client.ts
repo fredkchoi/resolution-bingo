@@ -135,7 +135,7 @@ export type Square = {
   completedAt: string | null;
 };
 export type Me = {
-  user: { id: string; name: string; nameIsPlaceholder: boolean; email: string; avatarColor: string; largeText: boolean; emailOnTicks: boolean; emailMonthly: boolean };
+  user: { id: string; name: string; nameIsPlaceholder: boolean; email: string; emailConfirmed: boolean; avatarColor: string; largeText: boolean; emailOnTicks: boolean; emailMonthly: boolean };
   isSiteAdmin: boolean;
   viewingAs: boolean;
   groups: { id: string; name: string; role: "admin" | "member" }[];
@@ -190,10 +190,11 @@ export const fmtDue = (iso: string) => {
 
 const noop = () => () => {};
 /** A query-string value from the address bar (null while rendering on the server). */
-export function useQueryParam(key: string): string | null {
+/** Null if it isn't in the address; undefined in the ready-made page, before there is an address to look at. */
+export function useQueryParam(key: string): string | null | undefined {
   return useSyncExternalStore(
     noop,
     () => new URLSearchParams(window.location.search).get(key),
-    () => null,
+    () => undefined,
   );
 }

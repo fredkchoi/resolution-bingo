@@ -7,6 +7,7 @@ import { getViewer, type Viewer } from "./auth";
 import { AppError, type Ctx, hasPgCode } from "./context";
 import { labelWithClaude } from "./labels";
 import { sendTickEmails } from "./tickEmails";
+import { SESSION_TTL } from "./tokens";
 
 export const SESSION_COOKIE = "rb_session";
 
@@ -82,6 +83,7 @@ export function getCtx(): Ctx {
       return getDb();
     },
     sendMail,
+    afterReply: (fn) => after(fn),
     wakeForTickEmails,
     now: () => new Date(),
     appUrl: appUrl(),
@@ -93,9 +95,24 @@ export function getCtx(): Ctx {
   };
 }
 
+/** Whoever is signed in on this browser, if anyone. */
+export async function maybeViewer(ctx: Ctx): Promise<Viewer | null> {
+  return getViewer(ctx, (await cookies()).get(SESSION_COOKIE)?.value);
+}
+
+/** Sign this browser in. */
+export async function setSession(req: Request, session: string) {
+  (await cookies()).set(SESSION_COOKIE, session, {
+    httpOnly: true,
+    secure: new URL(req.url).protocol === "https:",
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_TTL / 1000,
+  });
+}
+
 export async function requireViewer(ctx: Ctx): Promise<Viewer> {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  const viewer = await getViewer(ctx, token);
+  const viewer = await maybeViewer(ctx);
   if (!viewer) throw new AppError(401, "signed_out", "Please sign in.");
   return viewer;
 }

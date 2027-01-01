@@ -8,6 +8,8 @@ export type Ctx = {
   sendMail: (mail: Mail) => Promise<void>;
   /** Have `sendTickEmails` run this many milliseconds from now. May fail; the next tick makes up for it. */
   wakeForTickEmails: (ms: number) => Promise<void>;
+  /** Do something once the answer has gone out, such as a slow email. It must deal with its own errors. */
+  afterReply: (fn: () => Promise<void>) => void | Promise<void>;
   now: () => Date;
   appUrl: string;
   siteAdminEmails: string[];

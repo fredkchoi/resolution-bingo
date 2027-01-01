@@ -97,7 +97,7 @@ function Group({ groupId }: { groupId: string }) {
         const ticked = new Set(sq.filter((s) => s.completedAt && s.position !== null).map((s) => s.position as number));
         const bingos = completedLines(ticked).length;
         return (
-          <Link key={m.membershipId} href={`/g/${groupId}/m/${m.membershipId}`} className="card row" style={{ textDecoration: "none", color: "inherit", gap: "0.875rem" }}>
+          <Link key={m.membershipId} href={m.membershipId === data.myMembershipId ? `/g/${groupId}` : `/g/${groupId}/m/${m.membershipId}`} className="card row" style={{ textDecoration: "none", color: "inherit", gap: "0.875rem" }}>
             <MiniBoard color={color} ticked={ticked} entered={m.board?.status === "locked" ? 0 : m.board?.entered} />
             <div className="stack grow" style={{ gap: "0.25rem" }}>
               <span className="row" style={{ gap: "0.5rem" }}>

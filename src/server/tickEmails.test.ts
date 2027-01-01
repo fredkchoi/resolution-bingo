@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { events, loginTokens, users } from "@/db/schema";
-import { getViewer, requestSignIn, safeScreen, signInWithToken, updateMe, type Viewer } from "./auth";
+import { getViewer, requestSignIn, safeScreen, signInWithToken, startSession, updateMe, type Viewer } from "./auth";
 import { getMyBoard, lockBoard, saveDraft, setDone } from "./boards";
 import { createGroupDirectly, getGroupView, joinGroup, removeMember } from "./groups";
 import { testCtx } from "./testing";
@@ -17,8 +17,10 @@ const to = (who: string) => t.outbox.filter((m) => m.to === `${who.toLowerCase()
 
 async function signIn(who: string): Promise<Viewer> {
   const email = `${who.toLowerCase()}@example.com`;
-  if (!t.lastToken(email)) await requestSignIn(t.ctx, email);
-  return (await getViewer(t.ctx, await signInWithToken(t.ctx, t.lastToken(email)!)))!;
+  if (who === "Fred") await requestSignIn(t.ctx, email); // the site admin's account comes to exist this way
+  await t.ctx.db.update(users).set({ emailConfirmedAt: t.ctx.now() }).where(eq(users.email, email));
+  const [user] = await t.ctx.db.select().from(users).where(eq(users.email, email));
+  return (await getViewer(t.ctx, await startSession(t.ctx, user.id)))!;
 }
 /** A group run by Fred; everyone named has signed in and opened their card. */
 async function makeGroup(fred: Viewer, groupName: string, people: string[]) {

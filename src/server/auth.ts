@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { loginTokens, sessions, users } from "@/db/schema";
-import { AppError, normalizeEmail, type Ctx } from "./context";
+import { AppError, hasPgCode, normalizeEmail, type Ctx } from "./context";
 import { nameForEmail, renderEmail, type EmailContent } from "./emailTemplate";
 import { hashToken, LOGIN_LINK_TTL, newToken, SESSION_TTL, SIGN_IN_EMAIL_GAP } from "./tokens";
 
@@ -50,7 +50,8 @@ export async function mailWithLink(
   }
 }
 
-export async function sendSignInEmail(ctx: Ctx, user: User): Promise<void> {
+/** `to` is the screen it opens; see safeScreen. */
+export async function sendSignInEmail(ctx: Ctx, user: User, to?: string): Promise<void> {
   // An account nobody has named yet is greeted without the placeholder made from its email.
   const name = user.nameIsPlaceholder ? null : nameForEmail(user.name);
   const hello = name ? `Hi ${name}` : "Hi there";
@@ -58,9 +59,76 @@ export async function sendSignInEmail(ctx: Ctx, user: User): Promise<void> {
     preview: "One tap and you're in. No password needed.",
     heading: `${hello}, here's your sign-in link`,
     paragraphs: ["Tap the button to open your bingo card. It signs you in on this device, with no password to remember."],
-    button: { label: "Sign in", url: link },
+    button: { label: "Sign in", url: to ? `${link}&to=${to}` : link },
     footnote: "This link is personal to you, so please don't forward this email.",
   }));
+}
+
+/** For someone who has just joined and is already in: their way back. Opening it confirms the address is theirs. */
+export async function sendWelcomeEmail(ctx: Ctx, user: User, groupName: string | null, to?: string): Promise<void> {
+  const name = nameForEmail(user.name);
+  const group = groupName && nameForEmail(groupName);
+  await mailWithLink(ctx, user, "Keep this: your way back into Resolution Bingo", (link) => ({
+    preview: "Opens your card on any phone or computer. No password needed.",
+    heading: `${name ? `${name}, you're` : "You're"} in`,
+    paragraphs: [
+      `${group ? `You've joined ${group}. ` : ""}Keep this email: the button opens your card on any phone or computer, with no password to remember.`,
+      "Tap it once now and we'll know this address is really yours.",
+    ],
+    button: { label: "Open my card", url: to ? `${link}&to=${to}` : link },
+    footnote: "This link is personal to you, so please don't forward this email. If you didn't join, you can ignore it.",
+  }));
+}
+
+/** At most 5 link emails per person per hour and never two in a row, so nobody can flood an inbox or the Gmail quota. */
+async function mayEmailLink(ctx: Ctx, userId: string): Promise<boolean> {
+  const now = ctx.now().getTime();
+  const recent = await ctx.db
+    .select({ createdAt: loginTokens.createdAt })
+    .from(loginTokens)
+    .where(and(eq(loginTokens.userId, userId), eq(loginTokens.kind, "sign_in"), gt(loginTokens.createdAt, new Date(now - 60 * 60 * 1000))));
+  // The page's countdown can be skipped by reloading, so the gap is enforced here too.
+  return recent.length < 5 && !recent.some((t) => t.createdAt.getTime() > now - SIGN_IN_EMAIL_GAP);
+}
+
+/** Someone with an account typed their address on an invite. True if a link is on its way, now or from a moment ago. */
+export async function emailWayIn(ctx: Ctx, user: User, to?: string): Promise<boolean> {
+  if (!(await mayEmailLink(ctx, user.id))) return true;
+  try {
+    await sendSignInEmail(ctx, user, to);
+    return true;
+  } catch (err) {
+    console.error("sign-in email failed", err);
+    return false;
+  }
+}
+
+/**
+ * Before an address is confirmed: send its link again, or put a typo right. A new address cancels the
+ * links sent to the old one, which may belong to somebody else.
+ */
+export async function confirmEmailAgain(ctx: Ctx, viewer: Viewer, rawEmail?: string): Promise<{ email: string }> {
+  const { user } = viewer;
+  const email = rawEmail === undefined ? user.email : normalizeEmail(rawEmail);
+  if (user.emailConfirmedAt) throw new AppError(409, "confirmed", "Your address is already confirmed.");
+  const changed = email !== user.email;
+  const taken = () => new AppError(409, "email_taken", "That address already has an account. Sign out on the Me page, then sign in with it.");
+  // The site admin's address never goes to someone who only typed it.
+  if (changed && ctx.siteAdminEmails.includes(email)) throw taken();
+  if (!(await mayEmailLink(ctx, user.id))) throw new AppError(409, "too_many", "We've just sent one. Give it a few minutes before trying again.");
+  if (changed) {
+    try {
+      await ctx.db.transaction(async (tx) => {
+        const rows = await tx.update(users).set({ email }).where(and(eq(users.id, user.id), isNull(users.emailConfirmedAt))).returning({ id: users.id });
+        if (!rows.length) throw new AppError(409, "confirmed", "Your address is already confirmed.");
+        await tx.update(loginTokens).set({ revokedAt: ctx.now() }).where(and(eq(loginTokens.userId, user.id), isNull(loginTokens.revokedAt)));
+      });
+    } catch (err) {
+      throw hasPgCode(err, "23505") ? taken() : err;
+    }
+  }
+  await ctx.afterReply(() => sendWelcomeEmail(ctx, { ...user, email }, null).catch((err) => console.error("welcome email failed", err)));
+  return { email };
 }
 
 /** Tell someone the site admin has put them in charge of a new group. */
@@ -92,21 +160,7 @@ export async function requestSignIn(ctx: Ctx, rawEmail: string): Promise<void> {
       .returning();
   }
   if (!user) return;
-  // At most 5 link emails per person per hour, so nobody can flood an inbox or the Gmail quota.
-  const recent = await ctx.db
-    .select({ createdAt: loginTokens.createdAt })
-    .from(loginTokens)
-    .where(
-      and(
-        eq(loginTokens.userId, user.id),
-        eq(loginTokens.kind, "sign_in"),
-        gt(loginTokens.createdAt, new Date(ctx.now().getTime() - 60 * 60 * 1000)),
-      ),
-    );
-  if (recent.length >= 5) return;
-  // The page's countdown can be skipped by reloading, so the gap is enforced here too.
-  const gapStart = ctx.now().getTime() - SIGN_IN_EMAIL_GAP;
-  if (recent.some((t) => t.createdAt.getTime() > gapStart)) return;
+  if (!(await mayEmailLink(ctx, user.id))) return;
   try {
     await sendSignInEmail(ctx, user);
   } catch (err) {
@@ -134,12 +188,13 @@ export async function signInWithToken(ctx: Ctx, token: string): Promise<string> 
   if (user.isSiteAdmin !== shouldBeAdmin || !user.emailConfirmedAt) {
     await ctx.db.update(users).set({ isSiteAdmin: shouldBeAdmin, emailConfirmedAt: user.emailConfirmedAt ?? now }).where(eq(users.id, user.id));
   }
+  return startSession(ctx, row.userId);
+}
+
+/** A new session for this person. Returns the token for their cookie. */
+export async function startSession(ctx: Ctx, userId: string): Promise<string> {
   const sessionToken = newToken();
-  await ctx.db.insert(sessions).values({
-    userId: row.userId,
-    tokenHash: hashToken(sessionToken),
-    expiresAt: new Date(now.getTime() + SESSION_TTL),
-  });
+  await ctx.db.insert(sessions).values({ userId, tokenHash: hashToken(sessionToken), expiresAt: new Date(ctx.now().getTime() + SESSION_TTL) });
   return sessionToken;
 }
 

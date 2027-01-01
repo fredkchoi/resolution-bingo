@@ -189,7 +189,7 @@ describe("groups", () => {
     const old = (await getGroupView(t.ctx, fred, group.id)).group.inviteCode!;
     await expect(rotateInviteCode(t.ctx, anthea, group.id)).rejects.toThrow("Group admin only");
     const fresh = await rotateInviteCode(t.ctx, fred, group.id);
-    await expect(joinGroup(t.ctx, { inviteCode: old, person: { name: "Mom", email: "mom@example.com" } })).rejects.toThrow("not valid");
+    await expect(joinGroup(t.ctx, { inviteCode: old, person: { name: "Mom", email: "mom@example.com" } })).rejects.toThrow("doesn't work any more");
     await joinGroup(t.ctx, { inviteCode: fresh, person: { name: "Mom", email: "mom@example.com" } });
   });
 

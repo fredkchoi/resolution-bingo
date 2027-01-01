@@ -27,7 +27,7 @@ function CardArt() {
 }
 
 export default function Page() {
-  const bad = useQueryParam("error") !== null;
+  const bad = Boolean(useQueryParam("error"));
   // Someone who's already signed in, say from an old email link, goes straight on.
   const { data: me } = useApi<Me>("/api/me");
   useEffect(() => {

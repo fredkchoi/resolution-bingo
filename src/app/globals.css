@@ -327,6 +327,25 @@ html[data-large="true"] .tile .label { font-size: clamp(10px, 18cqi, 0.8125rem);
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pulse { 50% { opacity: 0.55; } }
 
+/* Joining a group or starting one, from a link */
+.invite { padding-top: 2rem; }
+.field .why { font-weight: 400; line-height: 1.35; }
+
+.address-text { overflow-wrap: anywhere; }
+
+/* The slim row under the menu until someone has opened their emailed link */
+.confirm { padding: 0.5rem 1rem; background: var(--tile); border-bottom: 1px solid var(--line); font-size: 0.875rem; line-height: 1.35; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem 1rem; }
+.confirm p { flex: 1 1 12rem; margin: 0; min-width: 0; }
+@media (min-width: 46rem) { .confirm p { flex: none; } }
+.confirm form { flex: 0 1 44rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 0.75rem; padding: 0.25rem 0; }
+.confirm label { flex: 1 1 16rem; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.confirm input { min-height: 2.75rem; border: 1px solid #8d93ab; border-radius: 0.75rem; padding: 0 0.875rem; font-size: 1rem; background: #fff; }
+.confirm .acts { display: flex; gap: 0.5rem; }
+.confirm .bad { flex-basis: 100%; color: #a3260f; font-weight: 600; }
+.pill { flex: none; min-height: 2.5rem; padding: 0.375rem 1rem; border: 1px solid var(--ink); border-radius: 999px; background: #fff; font-size: 0.875rem; font-weight: 700; white-space: nowrap; }
+.pill.solid { background: var(--ink); color: #fff; }
+.pill:disabled { opacity: 0.55; }
+
 /* Over a page brought back by Back while it loads again. */
 .cover { position: fixed; inset: 0; z-index: 100; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; color: var(--muted); }
 

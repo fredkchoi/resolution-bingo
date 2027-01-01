@@ -8,47 +8,61 @@ import {
   seasons,
   users,
 } from "@/db/schema";
-import { sendRunGroupEmail, sendSignInEmail, type User, type Viewer } from "./auth";
+import { emailWayIn, sendRunGroupEmail, sendWelcomeEmail, startSession, type User, type Viewer } from "./auth";
 import { AppError, hasPgCode, normalizeEmail, type Ctx } from "./context";
 import { GROUP_LINK_TTL, hashToken, newToken } from "./tokens";
 
 type Person = { name: string; email: string };
 
-async function findOrCreateUser(ctx: Ctx, person: Person, adoptName = false): Promise<User> {
+async function findOrCreateUser(ctx: Ctx, person: Person, adoptName = false): Promise<{ user: User; created: boolean }> {
   const email = normalizeEmail(person.email);
   const name = person.name.trim();
   if (!name) throw new AppError(400, "name_required", "Please enter your name.");
   // Insert-or-ignore then read, so two submissions at once can't collide.
-  await ctx.db
+  const [fresh] = await ctx.db
     .insert(users)
     .values({ email, name, isSiteAdmin: ctx.siteAdminEmails.includes(email) })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning();
+  if (fresh) return { user: fresh, created: true };
   const [user] = await ctx.db.select().from(users).where(eq(users.email, email));
   // Only an auto-created account that nobody has named yet takes the name just typed, and only
   // when creating a group (which needs the site admin's one-time link). Joining never renames.
   if (adoptName && user.nameIsPlaceholder) {
     await ctx.db.update(users).set({ name, nameIsPlaceholder: false }).where(eq(users.id, user.id));
-    return { ...user, name, nameIsPlaceholder: false };
+    return { user: { ...user, name, nameIsPlaceholder: false }, created: false };
   }
-  return user;
+  return { user, created: false };
 }
 
-/** The group or membership already exists by now, so a mail failure must not look like a failed request. */
-async function trySendSignIn(ctx: Ctx, user: User): Promise<boolean> {
-  try {
-    await sendSignInEmail(ctx, user);
-    return true;
-  } catch (err) {
-    console.error("sign-in email failed", err);
-    return false;
-  }
+/**
+ * Let someone in after they joined or started a group. A brand new account is signed in on the spot, and
+ * the emailed link is their way back. An account that already existed has to use the emailed link, or
+ * anyone with an invite could type somebody else's address and be them. The same goes for the site admin's.
+ */
+async function letIn(ctx: Ctx, { user, created }: { user: User; created: boolean }, groupName: string, to: string): Promise<{ session: string | null; emailSent: boolean }> {
+  if (!created || ctx.siteAdminEmails.includes(user.email)) return { session: null, emailSent: await emailWayIn(ctx, user, to) };
+  const session = await startSession(ctx, user.id);
+  await ctx.afterReply(() => sendWelcomeEmail(ctx, user, groupName, to).catch((err) => console.error("welcome email failed", err)));
+  return { session, emailSent: true };
 }
 
-/** What the join page shows before someone fills it in. */
-export async function invitePreview(ctx: Ctx, inviteCode: string) {
+/** What the join page needs: the group's name, who you are if you're signed in, and where to go if you're already in. */
+export async function invitePreview(ctx: Ctx, inviteCode: string, viewer: Viewer | null = null) {
   const [group] = await ctx.db.select().from(groups).where(eq(groups.inviteCode, inviteCode));
-  if (!group) throw new AppError(404, "bad_invite", "This invite link is not valid.");
-  return { groupName: group.name };
+  if (!group) throw new AppError(404, "bad_invite", "This invite link doesn't work any more. Ask for a new one.");
+  const member = viewer && (await getMembership(ctx, viewer.user.id, group.id));
+  return { groupName: group.name, you: viewer && { name: viewer.user.name, email: viewer.user.email }, groupId: member ? group.id : null };
+}
+
+/** What the create-a-group page needs before anyone fills it in. */
+export async function groupLinkPreview(ctx: Ctx, token: string, viewer: Viewer | null = null) {
+  const [link] = await ctx.db
+    .select({ id: groupCreateLinks.id })
+    .from(groupCreateLinks)
+    .where(and(eq(groupCreateLinks.tokenHash, hashToken(token)), isNull(groupCreateLinks.usedAt), gt(groupCreateLinks.expiresAt, ctx.now())));
+  if (!link) throw new AppError(403, "bad_link", "This link has been used or has expired. Ask for a new one.");
+  return { you: viewer && { name: viewer.user.name, email: viewer.user.email } };
 }
 
 /** Site admin: make a one-time link that lets someone create a group. */
@@ -119,7 +133,7 @@ export async function createGroupDirectly(
   const me = viewer.actor;
   const { group, admin } = await ctx.db.transaction(async (tx) => {
     const t = { ...ctx, db: tx as unknown as Ctx["db"] };
-    const admin = input.admin ? await findOrCreateUser(t, input.admin) : me;
+    const admin = input.admin ? (await findOrCreateUser(t, input.admin)).user : me;
     const { group } = await insertGroup(t, { ...input, groupName }, admin.id);
     if (admin.id !== me.id && input.join) {
       await tx.insert(memberships).values({ groupId: group.id, userId: me.id });
@@ -170,10 +184,10 @@ export async function setRole(
   });
 }
 
-/** Use a create-a-group link. The person becomes the group admin and is emailed a sign-in link. */
+/** Use a create-a-group link. Whoever is signed in, or the person who filled in the form, becomes the group admin; see letIn. */
 export async function createGroup(
   ctx: Ctx,
-  input: { token: string; groupName: string; admin: Person; year: number; deadline: Date | null },
+  input: { token: string; groupName: string; admin: Person | Viewer; year: number; deadline: Date | null },
 ) {
   const groupName = checkGroupInput(ctx, input);
   const result = await ctx.db.transaction(async (tx) => {
@@ -190,36 +204,46 @@ export async function createGroup(
         ),
       )
       .returning();
-    if (!link) throw new AppError(403, "bad_link", "This link has been used or has expired.");
-    const user = await findOrCreateUser(t, input.admin, true);
-    const { group, season } = await insertGroup(t, { ...input, groupName }, user.id);
+    if (!link) throw new AppError(403, "bad_link", "This link has been used or has expired. Ask for a new one.");
+    const who = "user" in input.admin ? { user: input.admin.user, created: false } : await findOrCreateUser(t, input.admin, true);
+    const { group, season } = await insertGroup(t, { ...input, groupName }, who.user.id);
     await tx
       .update(groupCreateLinks)
       .set({ usedByGroupId: group.id, token: null })
       .where(eq(groupCreateLinks.id, link.id));
-    return { group, season, user };
+    return { group, season, user: who.user, created: who.created };
   });
-  return { ...result, emailSent: await trySendSignIn(ctx, result.user) };
+  if ("user" in input.admin) return { ...result, session: null, emailSent: null };
+  return { ...result, ...(await letIn(ctx, result, groupName, `/g/${result.group.id}/group`)) };
 }
 
-/** Join through the group's invite link. Emails the person their sign-in link. */
-export async function joinGroup(ctx: Ctx, input: { inviteCode: string; person: Person }) {
+/** New people one invite link lets in per hour. Plenty for a party, and a stop for a script with a leaked link. */
+const JOINS_PER_HOUR = 40;
+
+/** Join through the group's invite link, as whoever is signed in or as the person who filled in the form; see letIn. */
+export async function joinGroup(ctx: Ctx, input: { inviteCode: string; person: Person | Viewer }) {
   const [group] = await ctx.db.select().from(groups).where(eq(groups.inviteCode, input.inviteCode));
-  if (!group) throw new AppError(404, "bad_invite", "This invite link is not valid.");
-  const user = await findOrCreateUser(ctx, input.person);
+  if (!group) throw new AppError(404, "bad_invite", "This invite link doesn't work any more. Ask for a new one.");
+  const signedIn = "user" in input.person;
+  if (!signedIn) {
+    const lately = await ctx.db.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.groupId, group.id), gt(memberships.createdAt, new Date(ctx.now().getTime() - 60 * 60 * 1000))));
+    if (lately.length >= JOINS_PER_HOUR) throw new AppError(409, "busy", "A lot of people have joined just now. Please try again in an hour.");
+  }
+  const who = "user" in input.person ? { user: input.person.user, created: false } : await findOrCreateUser(ctx, input.person);
   const [existing] = await ctx.db
     .select()
     .from(memberships)
-    .where(and(eq(memberships.groupId, group.id), eq(memberships.userId, user.id)));
+    .where(and(eq(memberships.groupId, group.id), eq(memberships.userId, who.user.id)));
   // Someone the admin removed can't let themselves back in with the old link.
   if (existing?.removedAt) {
     throw new AppError(403, "removed", "You were removed from this group. Ask the group admin to add you back.");
   }
   await ctx.db
     .insert(memberships)
-    .values({ groupId: group.id, userId: user.id })
+    .values({ groupId: group.id, userId: who.user.id, createdAt: ctx.now() })
     .onConflictDoNothing();
-  return { group, user, emailSent: await trySendSignIn(ctx, user) };
+  if (signedIn) return { group, user: who.user, session: null, emailSent: null };
+  return { group, user: who.user, ...(await letIn(ctx, who, group.name, `/g/${group.id}`)) };
 }
 
 export async function getMembership(ctx: Ctx, userId: string, groupId: string) {

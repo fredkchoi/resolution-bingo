@@ -8,7 +8,7 @@ of people; a second group is possible but unlikely.
 | Area | Decision |
 |---|---|
 | Stack | One Next.js app on Vercel, Postgres, Drizzle ORM |
-| Sign-in | No passwords. Invite link to join, then an emailed sign-in link |
+| Sign-in | No passwords. Joining from an invite signs a new person in on the spot; the emailed link is their way back. See "Joining" |
 | Sign-in links | Reusable, valid for a year, included in every email the app sends, revocable with "sign out everywhere" |
 | Email | Gmail SMTP with an app password, sent from Fred's address (as in five-iron-scraper) |
 | Board | 5x5, centre is "Birthday" and free from day one |
@@ -57,6 +57,13 @@ boards, resolutions, login_tokens, sessions, events.
 
 - Where Postgres lives (Railway, or a database added through Vercel).
 - Which animated icon library to use (licence check).
+
+## Joining
+
+- A new address typed on an invite or a create-a-group link is signed in straight away, and emailed a link for getting back in.
+- An address that already has an account always has to use the emailed link. Otherwise anyone with an invite could type someone else's address and be them. Same for the site admin's addresses.
+- Until the emailed link has been opened, a slim row under the menu offers to send it again or fix the address. Fixing it cancels the links sent to the old one.
+- Someone already signed in joins with one tap, or goes straight to the group if they're in it.
 
 ## Tick emails
 
