@@ -15,7 +15,7 @@ const HELP: Record<Diff, string> = {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Draft screen: 8 easy, 8 medium, 8 hard, a color, then shuffle and lock. Saves as you type. */
-export function Entry({ groupId, initial, onLocked }: { groupId: string; initial: MyBoard; onLocked: () => void }) {
+export function Entry({ groupId, initial, onLocked }: { groupId: string; initial: MyBoard; onLocked: (late?: boolean) => void }) {
   const url = `/api/groups/${groupId}/board`;
   // The words live in the store, not here, so leaving this screen and coming back can't lose or repeat any.
   const [store] = useState(() => openDraft(initial, url));
@@ -31,7 +31,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
   // Locked on another device while this one was open.
   const lockedElsewhere = status === "locked" && !locking;
   useEffect(() => {
-    if (lockedElsewhere) onLocked();
+    if (lockedElsewhere) onLocked(store.late);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedElsewhere]);
 

@@ -62,12 +62,14 @@ class Device {
       write: (k, v) => void (v === null ? this.disk.delete(k) : this.disk.set(k, structuredClone(v))),
     },
   };
-  /** Load the page (again). Whatever the old page was doing stops, as it does when a tab closes. */
+  /** The tab closes: whatever the page was doing stops. */
+  shut() {
+    const never = () => new Promise<never>(() => {});
+    if (this.store) Object.assign(this.store, { edit() {}, flush: never, deps: { put: never, get: never, storage: { read: () => null, write() {} } } });
+  }
+  /** Load the page (again). */
   open() {
-    if (this.store) {
-      const never = () => new Promise<never>(() => {});
-      Object.assign(this.store, { edit() {}, flush: never, deps: { put: never, get: never, storage: { read: () => null, write() {} } } });
-    }
+    this.shut();
     this.store = new DraftStore("b", "/b", this.server.card, this.deps);
     return this;
   }
@@ -267,6 +269,84 @@ const rng = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
+describe("small gaps", () => {
+  it("never puts the other device's line where the cursor is waiting", async () => {
+    const s = new Server();
+    const phone = new Device(s).open();
+    phone.type(0, "one");
+    phone.type(1, "two");
+    await settle();
+    const laptop = new Device(s).open();
+    laptop.type(laptop.free(), "Call mum weekly");
+    await settle();
+    phone.type(1, "");
+    await settle();
+    expect(phone.store.state.texts.easy[1]).toBe("");
+    phone.type(1, "Learn piano");
+    await settle();
+    expect(easy(s)).toEqual(["Call mum weekly", "Learn piano", "one"]);
+  });
+
+  it("doesn't bring back a line when the browser was killed before hearing back", async () => {
+    const s = new Server();
+    const phone = new Device(s).open();
+    phone.net.back = () => 60_000;
+    phone.type(0, "Run a 5K");
+    await vi.advanceTimersByTimeAsync(2000);
+    const laptop = new Device(s).open();
+    laptop.type(0, "Run a 10K");
+    await vi.advanceTimersByTimeAsync(2000);
+    phone.net.back = () => 0;
+    phone.open();
+    await settle();
+    expect(easy(s)).toEqual(["Run a 10K"]);
+  });
+
+  it("remembers far enough back for a phone that stayed closed while the card was written elsewhere", async () => {
+    const s = new Server();
+    const phone = new Device(s).open();
+    phone.type(0, "Run a 5K");
+    void phone.deps.put("", phone.store.lastWords()!);
+    phone.shut();
+    await vi.advanceTimersByTimeAsync(10);
+    const laptop = new Device(s).open();
+    for (let n = 0; n < 60; n++) {
+      laptop.type(0, `Run a 10K ${n}`);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    phone.open();
+    await settle();
+    expect(easy(s)).toEqual(["Run a 10K 59"]);
+  });
+
+  it("opens normally when what the browser kept can't be read", async () => {
+    const s = new Server();
+    s.items = [{ text: "one", difficulty: "easy" }];
+    for (const junk of ["text", 7, { at: Date.now() }, { at: Date.now(), base: {}, sent: 3, items: null }, [null]]) {
+      const phone = new Device(s);
+      phone.disk.set("unsent:b", junk);
+      phone.disk.set("left:b", junk);
+      phone.open();
+      await settle();
+      expect(phone.lines()).toEqual(["one"]);
+      expect(phone.store.state).toMatchObject({ left: [], status: "saved" });
+    }
+  });
+
+  it("says when a lock on the other device beat the last change here, and only then", async () => {
+    const s = new Server();
+    const [phone, idle] = [new Device(s).open(), new Device(s).open()];
+    s.status = "locked";
+    phone.type(0, "too late");
+    void idle.store.refresh();
+    await settle();
+    expect(phone.store.state.status).toBe("locked");
+    expect(phone.store.late).toBe(true);
+    expect(idle.store.state.status).toBe("locked");
+    expect(idle.store.late).toBe(false);
+  });
+});
+
 describe("any order of events", () => {
   it("never loses, repeats or brings back a line", async () => {
     const runs = Number(process.env.DRAFT_RUNS ?? 400);
@@ -309,6 +389,10 @@ describe("any order of events", () => {
         } else if (act === 8) {
           log.push(`${who} leaves`);
           void d.store.flush();
+        } else if (act === 9) {
+          // The browser is killed: nothing gets a last word.
+          log.push(`${who} is killed`);
+          d.open();
         }
         await vi.advanceTimersByTimeAsync([0, 100, 700, 900, 3000, 20_000][pick(6)]);
       }

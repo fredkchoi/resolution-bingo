@@ -42,6 +42,8 @@ export class DraftStore {
   state: DraftState;
   /** Goes up each time another device's changes came in. */
   merges = 0;
+  /** It was locked on another device before the last changes here were saved. */
+  late = false;
   /** The line the cursor is on. */
   active: { difficulty: Diff; line: number } | null = null;
   /** The last save known to be on the server, and its number. */
@@ -71,10 +73,22 @@ export class DraftStore {
       theme: loaded.theme,
       status: "saved",
       problem: null,
-      left: (deps.storage.read(`left:${id}`) as DraftItem[] | null) ?? [],
+      left: [],
       toast: null,
     };
-    this.pickUpUnsent(loaded);
+    const fresh = this.state;
+    try {
+      this.state = { ...fresh, left: ((deps.storage.read(`left:${id}`) as DraftItem[] | null) ?? []).filter((i) => i.text && i.difficulty) };
+      this.pickUpUnsent(loaded);
+    } catch {
+      // Something unreadable was stored. Start from what's saved rather than fail on every visit.
+      deps.storage.write(`left:${id}`, null);
+      deps.storage.write(`unsent:${id}`, null);
+      this.state = fresh;
+      this.sent = [];
+      this.themeChanged = false;
+      this.savedEdits = this.edits;
+    }
   }
 
   subscribe = (fn: () => void) => {
@@ -182,6 +196,8 @@ export class DraftStore {
       this.set({ status: "saving" });
       const body = this.body(items, theme);
       this.flying = { id: body.save, items };
+      // Noted before it leaves, in case the browser is closed before the answer comes.
+      this.remember();
       try {
         const seq = await this.deps.put(this.url, body);
         this.flying = null;
@@ -222,7 +238,7 @@ export class DraftStore {
     } catch (e) {
       return this.failed((e as Error).message, true);
     }
-    if (now.status === "locked") return this.locked();
+    if (now.status === "locked") return this.locked(now.items);
     // From here to the end nothing waits, so no typing can slip in between.
     const here = toItems(this.state.texts);
     const typing = this.active && this.state.texts[this.active.difficulty][this.active.line];
@@ -233,7 +249,7 @@ export class DraftStore {
     // What was sent stays on the list: a slow one could still land.
     this.base = { seq: now.seq, items: now.items };
     this.edits++;
-    this.set({ texts: toLines(items, this.state.texts), theme: this.themeChanged ? this.state.theme : now.theme, left: this.addLeft(left) });
+    this.set({ texts: toLines(items, this.state.texts, this.active), theme: this.themeChanged ? this.state.theme : now.theme, left: this.addLeft(left) });
     if (sameItems(items, now.items) && !this.themeChanged) this.savedEdits = this.edits;
     if (news || left.length) this.cameIn();
     this.remember();
@@ -246,6 +262,7 @@ export class DraftStore {
   };
   /** Locked from this screen: nothing more to save. */
   close() {
+    this.savedEdits = this.edits;
     this.locked();
   }
   private noAnswer(save: Sent) {
@@ -256,8 +273,9 @@ export class DraftStore {
     if (again) this.later(Math.min(5000 * 2 ** this.fails++, 30_000));
     return "failed";
   }
-  private locked(): Result {
+  private locked(saved = this.base.items): Result {
     clearTimeout(this.timer);
+    this.late = this.dirty && !sameItems(toItems(this.state.texts), saved);
     this.savedEdits = this.edits;
     this.remember();
     this.set({ status: "locked", problem: null, left: [] });
