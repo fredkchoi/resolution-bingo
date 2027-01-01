@@ -208,7 +208,8 @@ export function Board({
                   onClick={(e) => show(sq, e.currentTarget)}
                 >
                   <Icon name={sq.iconKey} />
-                  <TileLabel text={sq.shortLabel ?? sq.text} />
+                  {/* No short one yet, just after locking: the start of the full text, at normal size. */}
+                  {sq.shortLabel ? <TileLabel text={sq.shortLabel} /> : <span className="label">{sq.text}</span>}
                   <span className="full">{sq.text}</span>
                   {sq.completedAt && (
                     <span className="tick"><Tick size={12} /></span>

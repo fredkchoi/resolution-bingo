@@ -9,6 +9,9 @@ it("splits a label into two even lines", () => {
   expect(lines("Run a 5K")).toEqual(["Run a 5K"]);
   expect(lines("Photography")).toEqual(["Photography"]);
   expect(lines("")).toEqual([""]);
+  // At least as wide as they really are in Libre Franklin Bold.
+  expect(tileLabel("10,000").width).toBeGreaterThanOrEqual(3.6);
+  expect(tileLabel("NYC").width).toBeGreaterThanOrEqual(2.2);
   // Wide letters count for more, so the text gets smaller for them.
   expect(tileLabel("mmmm").width).toBeGreaterThan(tileLabel("iiii").width);
 });
