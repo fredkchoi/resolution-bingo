@@ -51,7 +51,7 @@ const SYSTEM = `You label squares on a New Year's resolution bingo card. The res
 
 For each one, write a short label for a tiny square, in English and sentence case. Someone who sees only the label should understand the goal correctly.
 - Name the thing that matters, not just the first words. Never leave out a word if that changes the meaning.
-- Use 2 to 4 short words, at most ${ROOM} characters in total. No word longer than 10 letters.
+- Use 2 to 4 short words, at most ${ROOM} characters in total. The label is shown on two lines, so it must split into two lines of at most 11 characters each. No word longer than 10 letters.
 - Keep a number when it is the point of the goal, and say what it counts.
 
 Examples:
