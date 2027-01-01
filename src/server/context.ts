@@ -6,6 +6,8 @@ export type Mail = { to: string; subject: string; text: string; html?: string };
 export type Ctx = {
   db: DB;
   sendMail: (mail: Mail) => Promise<void>;
+  /** Have `sendTickEmails` run this many milliseconds from now. May fail; the next tick makes up for it. */
+  wakeForTickEmails: (ms: number) => Promise<void>;
   now: () => Date;
   appUrl: string;
   siteAdminEmails: string[];

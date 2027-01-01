@@ -1,9 +1,12 @@
+import { send } from "@vercel/queue";
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import nodemailer, { type Transporter } from "nodemailer";
 import { getDb } from "@/db";
 import { getViewer, type Viewer } from "./auth";
 import { AppError, type Ctx, hasPgCode } from "./context";
 import { labelWithClaude } from "./labels";
+import { sendTickEmails } from "./tickEmails";
 
 export const SESSION_COOKIE = "rb_session";
 
@@ -31,6 +34,20 @@ async function sendMail(mail: { to: string; subject: string; text: string; html?
     auth: { user, pass },
   });
   await transport.sendMail({ from: `Resolution Bingo <${user}>`, ...mail });
+}
+
+/** On Vercel, a message that its queue holds back until it's time; see api/queues/tick-emails. Elsewhere, a timer. */
+async function wakeForTickEmails(ms: number) {
+  const seconds = Math.ceil(ms / 1000);
+  // After the answer has gone out, so a tick never waits on this.
+  after(async () => {
+    try {
+      if (process.env.VERCEL) await send("tick-emails", {}, { delaySeconds: seconds });
+      else setTimeout(() => sendTickEmails(getCtx()).catch((err) => console.error("tick emails failed", err)), seconds * 1000).unref();
+    } catch (err) {
+      console.error("couldn't schedule the tick emails; the next tick will send them", err);
+    }
+  });
 }
 
 /** The live site. Change this line if the address ever changes. */
@@ -65,6 +82,7 @@ export function getCtx(): Ctx {
       return getDb();
     },
     sendMail,
+    wakeForTickEmails,
     now: () => new Date(),
     appUrl: appUrl(),
     siteAdminEmails: (process.env.SITE_ADMIN_EMAILS ?? "")

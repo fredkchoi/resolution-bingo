@@ -1,6 +1,20 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sfo1"],
+  "regions": [
+    "sfo1"
+  ],
+  "functions": {
+    "src/app/api/queues/tick-emails/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "tick-emails",
+          "maxDeliveries": 8,
+          "maxConcurrency": 1
+        }
+      ]
+    }
+  },
   "buildCommand": "if [ \"$VERCEL_ENV\" = \"production\" ]; then npm run db:migrate; fi && npm run build",
   "redirects": [
     {

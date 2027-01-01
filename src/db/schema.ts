@@ -36,6 +36,8 @@ export const emailStatus = pgEnum("email_status", [
 export const users = pgTable("users", {
   id: id(),
   email: text("email").notNull().unique(), // stored lower-cased
+  /** When they first opened a link we emailed them. Until then the address may be a typo, so it gets no news. */
+  emailConfirmedAt: timestamp("email_confirmed_at", { withTimezone: true }),
   name: text("name").notNull(),
   /** True only for an account auto-created from an email, until its owner types a name. */
   nameIsPlaceholder: boolean("name_is_placeholder").notNull().default(false),
@@ -161,6 +163,8 @@ export const loginTokens = pgTable("login_tokens", {
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
   tokenHash: text("token_hash").notNull().unique(),
+  /** "sign_in" for links people asked for, which are rate-limited. "notice" for the ones inside other emails, which aren't. */
+  kind: text("kind").notNull().default("sign_in"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   createdAt: createdAt(),
@@ -177,6 +181,20 @@ export const sessions = pgTable("sessions", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: createdAt(),
 });
+
+/** Who has been told what, so a retry or a second run never sends the same news to the same person twice. */
+export const mailLog = pgTable(
+  "mail_log",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("told_once").on(t.userId, t.key)],
+);
 
 /** Activity + audit log. Tick rows double as the queue for delayed group emails. */
 export const events = pgTable("events", {

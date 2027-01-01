@@ -55,10 +55,15 @@ boards, resolutions, login_tokens, sessions, events.
 
 ## Open items
 
-- Scheduler for the 10-minute tick emails: check what Vercel cron allows on the
-  current plan; fall back to a Railway scheduled job.
 - Where Postgres lives (Railway, or a database added through Vercel).
 - Which animated icon library to use (licence check).
+
+## Tick emails
+
+- Each tick is queued in `events`. A message on Vercel's queue, held back ten minutes, wakes `sendTickEmails`, which decides what to send from the database. (Vercel's free cron runs once a day, so it can't do this.)
+- While someone keeps ticking, their news waits and goes out as one email, for at most 20 more minutes.
+- `mail_log` notes each person before their email leaves, so a retry never repeats one. News over a day old isn't sent.
+- Only confirmed addresses get them: ones whose owner has opened a link we emailed.
 
 ## Playing in several groups
 
