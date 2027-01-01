@@ -76,13 +76,16 @@ export class DraftStore {
       left: [],
       toast: null,
     };
+    // If something unreadable was stored, start without it rather than fail on every visit.
+    try {
+      this.state = { ...this.state, left: ((deps.storage.read(`left:${id}`) as DraftItem[] | null) ?? []).filter((i) => i.text && i.difficulty) };
+    } catch {
+      deps.storage.write(`left:${id}`, null);
+    }
     const fresh = this.state;
     try {
-      this.state = { ...fresh, left: ((deps.storage.read(`left:${id}`) as DraftItem[] | null) ?? []).filter((i) => i.text && i.difficulty) };
       this.pickUpUnsent(loaded);
     } catch {
-      // Something unreadable was stored. Start from what's saved rather than fail on every visit.
-      deps.storage.write(`left:${id}`, null);
       deps.storage.write(`unsent:${id}`, null);
       this.state = fresh;
       this.sent = [];

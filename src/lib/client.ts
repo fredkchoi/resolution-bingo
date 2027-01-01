@@ -8,9 +8,6 @@ export class ApiError extends Error {
   }
 }
 
-// Going Back can bring a page back exactly as it was left, even after signing out. Load it again instead.
-if (typeof window !== "undefined") window.addEventListener("pageshow", (e) => e.persisted && window.location.reload());
-
 /** Last answer per path, so moving between pages shows content at once and refreshes behind it. */
 const cache = new Map<string, unknown>();
 /** Goes up on every change we send; an answer requested before a change may already be out of date. */
@@ -53,6 +50,16 @@ async function send<T>(path: string, method: string, body: unknown): Promise<T> 
       for (const key of cache.keys()) if (key !== "/api/me") cache.delete(key);
     }
   }
+}
+
+// Going Back can bring a page back exactly as it was left, even after signing out. If it shows someone's
+// own things, hide it and load it again. A half-filled form on a page anyone can open is left alone.
+if (typeof window !== "undefined") {
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted || !cache.has("/api/me")) return;
+    document.documentElement.style.visibility = "hidden";
+    window.location.reload();
+  });
 }
 
 const otherUser = (me: Me) => {

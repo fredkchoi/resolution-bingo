@@ -78,7 +78,7 @@ export function Entry({ groupId, name, initial, onLocked }: { groupId: string; n
       // Finish saving first, so the lock sees the final wording.
       const result = await store.flush();
       // Already locked (a retry after the first attempt's reply was lost): that is success.
-      if (result === "locked") return onLocked();
+      if (result === "locked") return onLocked(store.late);
       if (result === "failed") throw new Error("Couldn't save your latest changes, so the board was not locked. Try again.");
       if (store.merges !== merges) throw new Error(COMBINED);
       // Names the save on screen, in case another device gets in at this very moment.

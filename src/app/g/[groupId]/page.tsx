@@ -67,7 +67,7 @@ function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
           </>
         }
       />
-      {late && <Toast seconds={8} text="This board was locked on another device, so your last change here wasn’t saved." onDone={() => setLate(false)} />}
+      {late && <Toast seconds={8} text="This board was locked on another device. Your last change here may not have been saved." onDone={() => setLate(false)} />}
     </main>
   );
 }

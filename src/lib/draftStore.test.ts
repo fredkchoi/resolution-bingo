@@ -333,6 +333,19 @@ describe("small gaps", () => {
     }
   });
 
+  it("keeps unsaved words when only the list of what didn't fit is unreadable", async () => {
+    const s = new Server();
+    const phone = new Device(s).open();
+    phone.net.loseThere = () => true;
+    phone.type(0, "Run a 5K");
+    await vi.advanceTimersByTimeAsync(1000);
+    phone.disk.set("left:b", [null]);
+    phone.net.loseThere = () => false;
+    phone.open();
+    await settle();
+    expect(easy(s)).toEqual(["Run a 5K"]);
+  });
+
   it("says when a lock on the other device beat the last change here, and only then", async () => {
     const s = new Server();
     const [phone, idle] = [new Device(s).open(), new Device(s).open()];
