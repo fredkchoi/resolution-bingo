@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, fmtDue, useApi, type MyBoard, type OtherBoards } from "@/lib/client";
 import { DIFFICULTIES as DIFFS, type Diff, type DraftItem } from "@/lib/draft";
 import { openDraft } from "@/lib/drafts";
-import { THEME_COLORS } from "@/lib/themes";
 import { AddFromOthers } from "./AddFromOthers";
+import { ColorPicker } from "./ColorPicker";
 import { Toast } from "./Toast";
 
 const HELP: Record<Diff, string> = {
@@ -15,7 +15,7 @@ const HELP: Record<Diff, string> = {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Draft screen: 8 easy, 8 medium, 8 hard, a color, then shuffle and lock. Saves as you type. */
-export function Entry({ groupId, initial, onLocked }: { groupId: string; initial: MyBoard; onLocked: () => void }) {
+export function Entry({ groupId, name, initial, onLocked }: { groupId: string; name: string; initial: MyBoard; onLocked: (late?: boolean) => void }) {
   const url = `/api/groups/${groupId}/board`;
   // The words live in the store, not here, so leaving this screen and coming back can't lose or repeat any.
   const [store] = useState(() => openDraft(initial, url));
@@ -31,7 +31,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
   // Locked on another device while this one was open.
   const lockedElsewhere = status === "locked" && !locking;
   useEffect(() => {
-    if (lockedElsewhere) onLocked();
+    if (lockedElsewhere) onLocked(store.late);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedElsewhere]);
 
@@ -78,7 +78,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
       // Finish saving first, so the lock sees the final wording.
       const result = await store.flush();
       // Already locked (a retry after the first attempt's reply was lost): that is success.
-      if (result === "locked") return onLocked();
+      if (result === "locked") return onLocked(store.late);
       if (result === "failed") throw new Error("Couldn't save your latest changes, so the board was not locked. Try again.");
       if (store.merges !== merges) throw new Error(COMBINED);
       // Names the save on screen, in case another device gets in at this very moment.
@@ -102,6 +102,7 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
       <p className="note">
         {late ? "The deadline has passed. Ask your group admin for more time." : `${deadline ? `Due ${fmtDue(deadline)}. ` : ""}Saved as you type, so you can come back. Your game starts when you lock your board.`}
       </p>
+      <ColorPicker name={name} theme={theme} onPick={(t) => store.edit({ theme: t })} />
       {others.length > 0 && (
         <button ref={addButton} className="btn" onClick={() => setAdding(true)}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg>
@@ -146,22 +147,6 @@ export function Entry({ groupId, initial, onLocked }: { groupId: string; initial
             />
           </label>
         ))}
-      </div>
-      <div className="stack" style={{ gap: "0.5rem" }}>
-        <strong>Board color</strong>
-        <div className="swatches">
-          {Object.entries(THEME_COLORS).map(([key, t]) => (
-            <button
-              key={key}
-              className="swatch"
-              style={{ background: t.color }}
-              aria-label={t.name}
-              aria-pressed={theme === key}
-              onClick={() => theme !== key && store.edit({ theme: key })}
-            />
-          ))}
-        </div>
-        <span className="muted" style={{ fontSize: "0.875rem" }}>You can change the color later.</span>
       </div>
       {(lockProblem ?? problem) && <p className="error" role="alert">{lockProblem ?? problem}</p>}
       {!confirming ? (

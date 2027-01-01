@@ -5,13 +5,13 @@ import type { Viewer } from "./auth";
 import { AppError, type Ctx } from "./context";
 import { ICONS } from "@/lib/icons";
 import { LOG, mayReplace } from "@/lib/draft";
+import { THEME_COLORS } from "@/lib/themes";
 import { sameKey } from "@/lib/words";
 import { currentSeason, getMembership } from "./groups";
 import { fallbackLabel } from "./labels";
 import { TICK_EMAIL_DELAY } from "./tokens";
 
-export const THEMES = ["periwinkle", "terracotta", "forest", "plum", "teal", "charcoal"] as const;
-export type Theme = (typeof THEMES)[number];
+const isTheme = (theme: string) => Object.hasOwn(THEME_COLORS, theme);
 const MAX_TEXT = 140;
 
 export type DraftItem = { text: string; difficulty: Difficulty };
@@ -71,7 +71,7 @@ export async function saveDraft(
   if (input.boardId && input.boardId !== board.id) {
     throw new AppError(409, "other_board", "Someone else is signed in on this browser now. Reload the page to continue.");
   }
-  if (input.theme && !THEMES.includes(input.theme as Theme)) {
+  if (input.theme && !isTheme(input.theme)) {
     throw new AppError(400, "bad_theme", "Unknown color theme.");
   }
   const items = input.items
@@ -107,7 +107,7 @@ export async function saveDraft(
 
 /** Board color is cosmetic, so it can change at any time, locked or not. */
 export async function setTheme(ctx: Ctx, viewer: Viewer, groupId: string, theme: string) {
-  if (!THEMES.includes(theme as Theme)) throw new AppError(400, "bad_theme", "Unknown color theme.");
+  if (!isTheme(theme)) throw new AppError(400, "bad_theme", "Unknown color theme.");
   const { board } = await getMyBoard(ctx, viewer, groupId);
   await ctx.db.update(boards).set({ theme }).where(eq(boards.id, board.id));
 }

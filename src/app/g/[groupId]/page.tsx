@@ -1,18 +1,21 @@
 "use client";
 import Link from "next/link";
-import { use, useEffect } from "react";
+import { use, useEffect, useState } from "react";
 import { Board } from "@/components/Board";
+import { ColorPicker } from "@/components/ColorPicker";
 import { Entry } from "@/components/Entry";
 import { Avatar } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
 import { rememberBoard, Skeleton } from "@/components/Skeleton";
+import { Toast } from "@/components/Toast";
 import { api, useApi, type GroupView, type Me, type MyBoard } from "@/lib/client";
-import { THEME_COLORS, themeColor } from "@/lib/themes";
+import { themeColor } from "@/lib/themes";
 
 function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
   const board = useApi<MyBoard>(`/api/groups/${groupId}/board`, (d) => d.board.status === "locked");
   const group = useApi<GroupView>(`/api/groups/${groupId}`);
   const status = board.data?.board.status;
+  const [late, setLate] = useState(false);
   useEffect(() => {
     if (status) rememberBoard(groupId, status);
   }, [groupId, status]);
@@ -20,7 +23,7 @@ function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
   if (board.error && !board.data) return <main className="page narrow"><p className="error">{board.error.message}</p></main>;
   if (!board.data) return <Skeleton />;
   if (board.data.board.status === "draft") {
-    return <Entry groupId={groupId} initial={board.data} onLocked={() => (rememberBoard(groupId, "locked"), board.setData(null), board.reload(), group.reload())} />;
+    return <Entry groupId={groupId} name={me.user.name} initial={board.data} onLocked={(late) => (setLate(Boolean(late)), rememberBoard(groupId, "locked"), board.setData(null), board.reload(), group.reload())} />;
   }
   const theme = board.data.board.theme;
   const others = group.data?.members.filter((m) => m.membershipId !== group.data?.myMembershipId) ?? [];
@@ -52,28 +55,19 @@ function MyBoardScreen({ groupId, me }: { groupId: string; me: Me }) {
                 </Link>
               ))}
             </div>
-            <div className="card stack" style={{ gap: "0.5rem" }}>
-              <strong>Board color</strong>
-              <div className="swatches">
-                {Object.entries(THEME_COLORS).map(([key, t]) => (
-                  <button
-                    key={key}
-                    className="swatch"
-                    style={{ background: t.color }}
-                    aria-label={t.name}
-                    aria-pressed={theme === key}
-                    onClick={() =>
-                      api(`/api/groups/${groupId}/board`, { method: "PATCH", body: { theme: key } })
-                        .then(() => board.setData({ ...board.data!, board: { ...board.data!.board, theme: key } }))
-                        .catch(() => {})
-                    }
-                  />
-                ))}
-              </div>
-            </div>
+            <ColorPicker
+              name={me.user.name}
+              theme={theme}
+              onPick={(key) =>
+                api(`/api/groups/${groupId}/board`, { method: "PATCH", body: { theme: key } })
+                  .then(() => (board.setData({ ...board.data!, board: { ...board.data!.board, theme: key } }), group.reload()))
+                  .catch(() => {})
+              }
+            />
           </>
         }
       />
+      {late && <Toast seconds={8} text="This board was locked on another device. Your last change here may not have been saved." onDone={() => setLate(false)} />}
     </main>
   );
 }

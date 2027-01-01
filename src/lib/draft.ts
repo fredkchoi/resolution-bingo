@@ -14,7 +14,8 @@ export function sameItems(a: DraftItem[], b: DraftItem[]): boolean {
 
 /** Saves of a card are numbered (`seq`), and the last few are remembered by the ID their sender gave them (`log`, newest last). */
 export type Saves = { seq: number; log: string[] };
-export const LOG = 30;
+/** Enough for a phone left closed while the rest of the card is written elsewhere. */
+export const LOG = 300;
 /** A save someone sent: its ID and what it said. */
 export type Sent = { id: string; items: DraftItem[] };
 /** The saves made since number `base`, oldest first; null if that's too long ago to tell. */
@@ -73,8 +74,11 @@ export function mergeDrafts(
 export type Lines = Record<Diff, string[]>;
 export const toItems = (lines: Lines): DraftItem[] =>
   DIFFICULTIES.flatMap((difficulty) => lines[difficulty].filter((t) => t.trim()).map((text) => ({ text: text.trim(), difficulty })));
-/** Eight lines each. Whatever is already on a line of `now` stays on it, so nothing jumps under the cursor. */
-export function toLines(items: DraftItem[], now?: Lines): Lines {
+/**
+ * Eight lines each. Whatever is already on a line of `now` stays on it, so nothing jumps under the cursor.
+ * New lines go to the empty line the cursor is on (`active`) last, so the next letter isn't added to someone else's words.
+ */
+export function toLines(items: DraftItem[], now?: Lines, active?: { difficulty: Diff; line: number } | null): Lines {
   const lines = { easy: [], medium: [], hard: [] } as Lines;
   for (const d of DIFFICULTIES) {
     const rest = items.filter((i) => i.difficulty === d).map((i) => i.text);
@@ -83,7 +87,9 @@ export function toLines(items: DraftItem[], now?: Lines): Lines {
       const at = line.trim() ? rest.indexOf(line.trim()) : -1;
       return at === -1 ? "" : (rest.splice(at, 1), line);
     });
-    lines[d] = kept.map((line) => line || (rest.shift() ?? ""));
+    const cursor = active?.difficulty === d ? active.line : -1;
+    for (const n of [...kept.keys()].sort((a, b) => Number(a === cursor) - Number(b === cursor))) kept[n] ||= rest.shift() ?? "";
+    lines[d] = kept;
   }
   return lines;
 }

@@ -69,6 +69,7 @@ const Lines = () => (
     <Bar w="3rem" h="0.875rem" />
     <Bar w="17rem" h="2.25rem" />
     <Bar h="4.5rem" />
+    <Bar h="4.25rem" />
     <div className="tabs">{[0, 1, 2].map((n) => <Bar key={n} h="3.5rem" />)}</div>
     <Bar w="75%" h="1rem" />
     <div className="stack">
